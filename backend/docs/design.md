@@ -1,7 +1,7 @@
 # Backend design (KAN-14)
 
 How the FastAPI server works inside and where it meets the work of the rest of the team.
-Status: **proposal for review** (Luchaco: Redis parts, Joan: PostgreSQL parts).
+Status: **for review**. What each person should read is listed in PR #9.
 
 ## 1. Who owns what
 
@@ -25,8 +25,22 @@ is `sim:control` (pause / speed / seek).
 | Source | Redis (`sim:snapshot` and the other live keys) | PostgreSQL (`public.positions`, ...) |
 | If the source is missing | **503**, never a frozen or invented map | 503 only if PostgreSQL is down |
 
-Time travel never touches the replay. Pause / speed / seek of the shared clock are meant for whoever presents the
-demo (admin panel or the API), not for every visitor.
+Time travel never touches the replay. "Back to live" = stop sending `at` and follow `/live/events` again.
+
+**Decided: clock controls are admin only.** Pause / speed / seek change the clock for everybody, so only whoever
+presents the demo can use them. MVP protection (there is no login): `POST /clock` requires the header
+`X-Admin-Token` equal to `ADMIN_TOKEN` from `.env` and answers 403 otherwise. The web shows the buttons only in an
+admin panel; visitors only see the clock (`GET /clock`, `/live/events`).
+
+**Decided: the replay loops** (already how `redis/replay/replay.py` works):
+
+- After the last minute (2026-11-06T22:59Z) it jumps back to the first (2026-11-01T23:00Z). At the default speed
+  (x30, one minute every 2 s) a lap of the 5 days takes 4 real hours.
+- On every (re)start it begins at `REPLAY_START` (`.env`, default 2026-11-05T05:00Z, a weekday rush hour); it does
+  not resume the previous minute. Pause and speed in `sim:control` are kept across restarts.
+- Frontend: always show the **simulated** date and time (it is not today). When `simulated_at` goes backwards
+  (start of a new lap, or an admin seek), clear what is accumulated over time: trails, live charts, counters.
+- Users in time travel are not affected by the loop: they read PostgreSQL.
 
 ## 3. Request flow
 
@@ -72,7 +86,7 @@ Prefixes say where the answer comes from: `/live/...` = the shared clock (Redis)
 | Endpoint | Redis | Notes |
 |---|---|---|
 | `GET /clock` | `JSON.GET sim:snapshot $.simulated_at $.status $.speed $.range $.snapshot_id $.published_at` | |
-| `POST /clock` `{status?, speed?, seek?}` | `HSET sim:control` | **202**: the replay applies it within 0.5 s and announces it on `ocemt:clock`. Validation: status `playing`/`paused`, speed 1–600, seek = whole minute in UTC inside `range` (422 otherwise) |
+| `POST /clock` `{status?, speed?, seek?}` | `HSET sim:control` | **Admin only** (`X-Admin-Token`, 403 otherwise). **202**: the replay applies it within 0.5 s and announces it on `ocemt:clock`. Validation: status `playing`/`paused`, speed 1–600, seek = whole minute in UTC inside `range` (422 otherwise) |
 | `GET /live/events` (SSE) | `SUBSCRIBE ocemt:clock` | Forwards the JSON message (`simulated_at`, `status`, `speed`, `snapshot_id`). The web fetches the map only when `simulated_at` changes |
 | `GET /live/positions?bbox=&line=&service=` | `JSON.GET sim:snapshot` | GeoJSON FeatureCollection, filtered in Python (≈200 trains, ~87 KB) |
 | `GET /trains/{train_id}` | `HGETALL train:{id}` | "El meu tren". 404 if it is not running this minute |
@@ -103,7 +117,7 @@ If `sim:snapshot.version` is not `1`: log it and answer 503 instead of reading f
 | `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays` | 1 h (timetable) |
 | `GET /trains/by-number/{train_number}/reliability?days=` | `public.train_reliability(train_number, days)` (PR #8), days 1–4 | 1 h |
 | `GET /incidents?from=&to=&route_id=` | `public.incidents` | 1 h |
-| `GET /alerts?at=` | alerts (not in `public` yet, see §8) | 1 h |
+| `GET /alerts?at=` | `import.alerts` + `import.alert_targets` for now (see §8) | 1 h |
 
 The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `volatile-lru`), not freshness.
 
@@ -133,21 +147,30 @@ Redis down today costs ~6 s per request (connect timeouts). Fix: after a Redis e
 
 All times in responses are UTC ISO-8601. Error body: FastAPI's `{"detail": ...}`.
 
-## 8. Open points
+## 8. Decisions and open points
+
+Decided:
+
+- **Clock controls admin only**, **replay loops**: see §2.
+- **Tables not in `public`** (alerts, alert_targets, cancellations, occupancy, stop_arrivals): the backend reads them
+  from `import.*` for now, **only inside `repositories/`**, so moving to `public` later changes a few SQL lines and
+  nothing else. Joan is asked to add to `public` only the ones the user stories need (alerts + alert_targets,
+  stop_arrivals for timetable vs reality); occupancy (FGC only) and cancellations stay in `import` unless needed.
+
+Open:
 
 - **ACL**: the backend connects as user `backend` when `REDIS_BACKEND_PASSWORD` is set in `.env` (already optional
   in this PR); Luchaco enables it in a later PR.
-- **Tables not in `public`**: alerts, alert_targets, cancellations, occupancy, stop_arrivals. Read from `import.*`
-  meanwhile, or Joan adds them (KAN-9)?
 - **Provinces**: many trains have no `province` until the province boundaries are in PostgreSQL (PR #8).
-- **Who presses the clock buttons**: admin panel vs. any visitor (proposal: admin only).
+- **Second lap of the replay** (Luchaco): what happens to the time series (`ts:delay:*`) and `hll:trains:{day}` when
+  the same minutes are written again?
 
 ## 9. Implementation plan (one ticket per PR, created after this design is reviewed)
 
 | PR | Scope | Depends on |
 |---|---|---|
 | 1 | API foundations (layers, schemas, validation, errors, `/meta`) + reference data: routes, shapes, stations, autocomplete, tracks | this design |
-| 2 | Live: `/clock` GET/POST, `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, Luchaco's new fields for some filters |
+| 2 | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, Luchaco's new fields for some filters |
 | 3 | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
 | 4 | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, Luchaco's `trail:*` / `sim:incidents` |
 | 5 | Hardening: Redis circuit breaker, rate limit, CI pytest, Redis vs PostgreSQL benchmark, `EXPLAIN ANALYZE`, production compose | 2, 3 |
