@@ -65,7 +65,7 @@ Rules: routers never run SQL or Redis commands; repositories never know about Re
 
 ## 5. Endpoints and data source
 
-Names are a proposal; prefixes group them by source. TTL = query cache (`cache:v1:{query}:{params}`).
+Prefixes say where the answer comes from: `/live/...` = the shared clock (Redis), `/history/...` = a minute the user picks (PostgreSQL). `track` is only used for rail tracks (`/tracks`); the route a train follows is its `trail` (live, last 30 positions) or its `path` (history). TTL = query cache (`cache:v1:{query}:{params}`).
 
 ### Live (Redis, 503 if `sim:snapshot` does not exist)
 
@@ -96,8 +96,8 @@ If `sim:snapshot.version` is not `1`: log it and answer 503 instead of reading f
 | `GET /stations?bbox=` | `public.stations` (GeoJSON, `province`) | 1 h |
 | `GET /stations/autocomplete?q=` | Redis `FT.SEARCH idx:stations` (no cache needed) | – |
 | `GET /tracks?bbox=` | `public.tracks` (bbox **required**, simplified geometry) | 1 h |
-| `GET /positions?at=&bbox=` | `public.positions WHERE time = :minute` | 5 min |
-| `GET /trains/{train_id}/track?from=&to=` | `public.positions` | 5 min |
+| `GET /history/positions?at=&bbox=` | `public.positions WHERE time = :minute` | 5 min |
+| `GET /history/trains/{train_id}/path?from=&to=` | `public.positions` | 5 min |
 | `GET /trips/{trip_id}` | `public.trips` + `stop_times` + observed arrivals | 1 h |
 | `GET /trips/{trip_id}/delays` | `public.trip_delays` | 1 h |
 | `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays` | 1 h (timetable) |
@@ -148,6 +148,6 @@ All times in responses are UTC ISO-8601. Error body: FastAPI's `{"detail": ...}`
 |---|---|---|
 | 1 | API foundations (layers, schemas, validation, errors, `/meta`) + reference data: routes, shapes, stations, autocomplete, tracks | this design |
 | 2 | Live: `/clock` GET/POST, `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, Luchaco's new fields for some filters |
-| 3 | Time travel + trips: `/positions?at=`, `/trains/{id}/track`, `/trips/*`, departures, reliability | 1, PR #8 |
+| 3 | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
 | 4 | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, Luchaco's `trail:*` / `sim:incidents` |
 | 5 | Hardening: Redis circuit breaker, rate limit, CI pytest, Redis vs PostgreSQL benchmark, `EXPLAIN ANALYZE`, production compose | 2, 3 |
