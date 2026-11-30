@@ -28,7 +28,7 @@ medidos ahí.
 | 16 | Incidencias activas | `GET /incidents/active` | `JSON.GET sim:incidents` | |
 | 17 | Gráfico de retraso medio y máximo, filtrable | `GET /stats/delay` | `TS.MRANGE … GROUPBY … REDUCE` | |
 | 18 | Trenes que se acercan a una estación | `GET /stations/{id}/approaching` | `FT.AGGREGATE … APPLY geodistance` | 0,9 ms |
-| 19 | Fiabilidad de un tren (% de días con retraso) | `GET /trains/{number}/reliability` | Postgres + caché | 155 ms → 0,4 ms |
+| 19 | Fiabilidad de un tren (% de viajes con retraso) | `GET /trains/by-number/{number}/reliability` | `public.train_reliability()` + caché | 20–80 ms → 0,4 ms |
 | 20 | Capa de vías | `GET /tracks` | Postgres + caché | 150 ms → 5 ms, 2,3 MB |
 
 Los nombres de los endpoints son una propuesta: los decide el backend.
@@ -40,7 +40,7 @@ Los nombres de los endpoints son una propuesta: los decide el backend.
 | El meu tren | 13 (salidas de la estación) → 14 (encontrar el tren) → 15 (estela) + 10 (seguirlo en vivo) |
 | Fiabilitat | 19 |
 | Filtre per servei | 1 (campo `service` de la foto, en el navegador) o 6 (`@service`) |
-| Filtre per província | 1 (campo `province`) o 6 (`@province`). Saldrán muchos trenes sin provincia hasta que exista `public.provinces` en Postgres |
+| Filtre per província | 1 (campo `province`) o 6 (`@province`). Con `public.provinces` (PR #8) casi todos los trenes la tienen: 222 de 223 a las 08:13 del 5-nov; sin ella, solo los que están en una estación con provincia |
 | Selecció de rutes | 1 (campo `line` de la foto) o 5/6 (`@line:{R1\|R2}`) |
 | Fitxa i estela | `HGETALL train:{id}` (receta 5, `with_details`) + 15 |
 | Incidències actives | 16 (oficiales) + 8 (las de retraso que detecta el replay) |
@@ -346,7 +346,8 @@ async def operator_delay_today(r: Redis, bucket_min: int = 30) -> dict:
     return out
 ```
 
-- Siempre **hasta `sim:clock`**, no hasta `+`: tras un salto atrás, las series tienen puntos "del futuro".
+- Siempre **hasta `sim:clock`**, no hasta `+`: tras un salto atrás o desde la segunda vuelta del replay, las
+  series tienen puntos "del futuro" (los de la vuelta anterior, con los mismos valores).
 - Las series solo tienen lo que el replay ya ha reproducido (7 días de retención). Para el histórico
   completo de días pasados, Postgres.
 
@@ -402,6 +403,11 @@ async def distinct_trains_today(r: Redis) -> int:
 ```
 
 El día es el de Barcelona. Ocupa ≤ 12 KB por día, con ~0,8 % de error.
+
+Es "trenes vistos **hasta ahora**": el replay pone a cero el contador de ese día y de los siguientes al
+arrancar, al volver al principio y en un salto atrás (en la vuelta anterior ya tenía el día entero). Tras
+arrancar o saltar atrás a media jornada, cuenta desde ese minuto. Ver «La segunda vuelta» en
+[`modelo-de-claves.md`](modelo-de-claves.md).
 
 ## 10. La web se actualiza sola (Pub/Sub → SSE)
 
@@ -693,41 +699,34 @@ async def approaching(r: Redis, station_id: str, limit: int = 10) -> list[dict]:
 (`from redis.commands.search.aggregation import AggregateRequest, Asc`.) Probado en Barcelona-Sants:
 0,9 ms. Junto con el panel de salidas (receta 13) da la ficha completa de la estación.
 
-## 19. Fiabilidad: % de días con retraso (Postgres + caché)
+## 19. Fiabilidad: % de viajes con retraso (Postgres + caché)
 
-Es una pregunta sobre el **pasado**, así que la responde Postgres (`trip_delays` + `trips.train_number`).
-Redis la guarda en caché (receta 11): el resultado no cambia en todo el día simulado.
+Es una pregunta sobre el **pasado**, así que la responde Postgres con la función de Joan,
+`public.train_reliability(número, días)` (PR #8). Redis la guarda en caché (receta 11): los datos
+grabados no cambian.
 
 ```python
-RELIABILITY_SQL = """
-    SELECT count(*) AS days,
-           count(*) FILTER (WHERE max_delay_s > %(threshold_s)s) AS delayed_days
-    FROM (SELECT t.service_date, max(d.delay_s) AS max_delay_s
-          FROM public.trips t
-          JOIN public.trip_delays d ON d.trip_id = t.trip_id
-          WHERE t.train_number = %(train_number)s
-            AND t.service_date >= %(today)s - %(days)s::int AND t.service_date < %(today)s
-          GROUP BY t.service_date) AS per_day"""
+RELIABILITY_SQL = "SELECT * FROM public.train_reliability(%(train_number)s, %(days)s)"
 
 
-async def reliability(r: Redis, train_number: str, days: int = 4, threshold_s: int = 300) -> dict:
-    today = (await sim_now(r)).astimezone(MADRID).date()
+async def reliability(train_number: str, days: int = 4) -> dict:
     row, source = await cache.get_or_set(
-        f"cache:v1:reliability:{train_number}:{today}:{days}:{threshold_s}",
-        lambda: db.fetch_one(RELIABILITY_SQL, {"train_number": train_number, "today": today,
-                                               "days": days, "threshold_s": threshold_s}),
+        f"cache:v1:reliability:{train_number}:{days}",
+        lambda: db.fetch_one(RELIABILITY_SQL, {"train_number": train_number, "days": days}),
         ttl=3600)
-    pct = round(100 * row["delayed_days"] / row["days"]) if row["days"] else None
-    return {"train_number": train_number, "days_with_data": row["days"],
-            "delayed_days": row["delayed_days"], "pct_delayed": pct}
+    return row  # train_number, dies_analitzats, viatges, viatges_amb_retard, percentatge_retard, percentatge_puntualitat
 ```
 
-- "Con retraso" = en algún momento del viaje pasó de `threshold_s` (5 min por defecto): a acordar con el
-  equipo.
-- Solo hay 5 días de datos (2–6 nov): `days` como mucho 4 (los anteriores al día simulado).
-- La consulta es una propuesta: la puede afinar quien lleva Postgres (por ejemplo, en una vista).
-- Probado con el tren 00438: 3 días con datos, los 3 con retraso. 155 ms la primera vez, 0,4 ms desde
-  la caché.
+- "Con retraso" = el último retraso que se informó del viaje (≈ a la llegada) pasa de 5 min.
+- `days` va de 1 a 4 y cuenta los **últimos días de los datos** (hasta el 6-nov), no los anteriores al día
+  simulado: por eso la clave de caché no lleva la fecha.
+- Solo RENFE: los viajes de FGC no tienen número de tren.
+- Número que no existe: `viatges = 0` y los porcentajes a `null` (no "0 % puntual").
+- Los porcentajes salen como `Decimal`: `get_or_set` los pasa a número con `jsonable_encoder` (PR #9), así
+  que la primera respuesta y las de la caché son iguales.
+- Probado con la función del PR #8 dentro de una transacción deshecha: tren 03062, 12 viajes, 9 con retraso
+  (75 %); 20–80 ms en Postgres (350 ms la primera llamada). Desde la caché, ~0,4 ms, como las demás
+  recetas con `get_or_set`.
 
 ## 20. Capa de vías (Postgres + caché)
 

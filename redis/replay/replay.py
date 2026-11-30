@@ -323,6 +323,9 @@ def write_minute(r: redis.Redis, t: str, rows: list[dict], incidents: list[dict]
     day = when.astimezone(MADRID).date().isoformat()
     # Si no viene justo el minuto siguiente (salto, vuelta al principio, Redis caído), las estelas empiezan de cero
     jumped = history and state.last_t is not None and when - parse(state.last_t) != timedelta(minutes=1)
+    # Primer minuto tras arrancar, vuelta al principio o salto atrás: los contadores de ese día y de los siguientes
+    # ya tienen los trenes de una vuelta anterior (el día entero), así que empiezan de cero
+    rewound = history and (state.last_t is None or when < parse(state.last_t))
 
     # MULTI … EXEC: el minuto entero se aplica de golpe. Quien lea ve el minuto
     # anterior completo o el nuevo completo, nunca una mezcla.
@@ -438,6 +441,10 @@ def write_minute(r: redis.Redis, t: str, rows: list[dict], incidents: list[dict]
                                        (f"ts:delay_max:line:{op}:{line}", max(delays), "max_delay")):
                 pipe.execute_command("TS.ADD", key, ts_ms, value, "RETENTION", TS_RETENTION_MS,
                                      "ON_DUPLICATE", "LAST", "LABELS", "metric", metric, *labels)
+        if rewound:
+            first_day = when.astimezone(MADRID).date()
+            last_day = parse(meta["range"]["last"]).astimezone(MADRID).date()
+            pipe.unlink(*[f"hll:trains:{first_day + timedelta(days=i)}" for i in range((last_day - first_day).days + 1)])
         if rows:
             pipe.pfadd(f"hll:trains:{day}", *[row["train_id"] for row in rows])
             pipe.expire(f"hll:trains:{day}", HLL_TTL)

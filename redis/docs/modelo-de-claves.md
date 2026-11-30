@@ -35,7 +35,7 @@ Si alguien necesita una clave nueva, se añade aquí primero. **Cómo leer cada 
 | `station:{station_id}` | Hash | — | carga inicial | `idx:stations` | Nombre y posición, para el buscador |
 | `ts:delay:line:{operador}:{línea}` | TimeSeries | retención 7 días | replay | backend | Retraso medio por línea a lo largo del tiempo. Etiquetas `metric=avg_delay`, `operator`, `line`, `service` |
 | `ts:delay_max:line:{operador}:{línea}` | TimeSeries | retención 7 días | replay | backend | Retraso máximo por línea. Etiquetas `metric=max_delay`, `operator`, `line`, `service` |
-| `hll:trains:{fecha}` | HyperLogLog | 8 días | replay | backend | Trenes distintos vistos en un día |
+| `hll:trains:{fecha}` | HyperLogLog | 8 días | replay | backend | Trenes distintos vistos en un día, hasta el minuto actual (ver «La segunda vuelta») |
 | `events:trains` | Stream | `MAXLEN ~ 10000` | replay | worker de alertas, backend | Incidencias detectadas (retraso grande, parada larga) |
 | `cache:v1:{consulta}:{parámetros}` | String (JSON) | 1 h | backend | backend | Resultado de una consulta pesada a Postgres (p. ej. `cache:v1:departures:{station_id}:{fecha}`, el horario del día de una estación) |
 | `lock:{clave de caché}` | String | 5 s | backend | backend | Candado anti-estampida al rellenar una caché |
@@ -182,6 +182,24 @@ Se publica en cada minuto nuevo, **al momento** cuando cambia la pausa o la velo
 (con el mismo minuto). La web actualiza el reloj y los botones con el mensaje, y solo vuelve a pedir la
 foto si ha cambiado `simulated_at`.
 
+### La segunda vuelta (y los saltos atrás)
+
+El replay da vueltas a los 5 días: después del 06/11 23:59 vuelve al 02/11 00:00 y escribe otra vez los
+mismos minutos. Lo mismo pasa al arrancar (empieza en `REPLAY_START`) o con un `seek` hacia atrás.
+
+| Claves | Qué pasa | Para quien lee |
+|---|---|---|
+| `train:*`, `trains:geo`, `trains:by_delay`, `line:*:trains`, `live:delays`, `sim:*` | Son del minuto actual: se sustituyen como siempre | Nada |
+| `trail:{id}` | Empieza de cero (es un salto) | Nada |
+| `ts:delay:*`, `ts:delay_max:*` | `TS.ADD … ON_DUPLICATE LAST`: el mismo instante se sobrescribe con el mismo valor. Ni duplicados ni errores, y la retención (7 días) es mayor que los datos (5) | La serie ya tiene el resto del día de la vuelta anterior: pedir siempre hasta `simulated_at`, nunca hasta `+` |
+| `hll:trains:{fecha}` | `PFADD` de trenes que ya estaban no cambia nada, así que tendría el día entero. Por eso el replay borra el contador de ese día y de los siguientes al arrancar, al volver al principio y en un salto atrás | `PFCOUNT` = trenes vistos hasta ahora. Tras arrancar o saltar atrás a media jornada, cuenta desde ese minuto |
+| `events:trains` | Las incidencias que detecta el replay se vuelven a añadir, con id nuevo | Es el feed en vivo: es correcto que salgan otra vez |
+
+Comprobado con el replay del compose funcionando 2 días seguidos (más de una vuelta):
+`ts:delay:line:renfe:R1` tiene 5.999 puntos, uno por minuto con datos, y ningún error en el log. Sin el
+borrado del contador, `PFCOUNT hll:trains:2026-11-02` daba 2.795 a las 04:49 del día 2 (el día entero de la
+vuelta anterior).
+
 ## Índices de búsqueda
 
 ```
@@ -233,6 +251,7 @@ Al arrancar:
 - Vuelve a crear los índices.
 - Pone las etiquetas (`service` incluida) a las series que ya existían.
 - Mira si existe `public.provinces` para la provincia de cada tren.
+- En el primer minuto, pone a cero los contadores `hll:trains:{fecha}` desde ese día (ver «La segunda vuelta»).
 
 **Si se cae Redis**, el replay no se para: el reloj sigue avanzando en su memoria y cada minuto
 reintenta. Cuando Redis vuelve, recarga estaciones e índices (por si ha vuelto vacío) y escribe el
