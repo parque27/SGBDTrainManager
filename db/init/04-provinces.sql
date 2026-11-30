@@ -1,3 +1,13 @@
+-- =============================================================================
+-- Províncies de Catalunya (public.provinces) i assignació a public.stations
+--
+-- Font: Institut Cartogràfic i Geològic de Catalunya (ICGC)
+-- Producte: Divisions administratives (format GeoJSON)
+-- URL: https://www.icgc.cat/ca/Geoinformacio-i-mapes/Dades-i-productes/Geoinformacio-cartografica/Divisions-administratives
+-- Llicència: Reconeixement 4.0 Internacional de Creative Commons (CC BY 4.0)
+--            https://creativecommons.org/licenses/by/4.0/deed.ca
+-- =============================================================================
+
 -- PROVÍNCIES DE CATALUNYA (EPSG:4326)
 CREATE TABLE IF NOT EXISTS public.provinces (
     id SERIAL PRIMARY KEY,
@@ -1012,4 +1022,3 @@ WHERE s.geom IS NOT NULL
 UPDATE public.stations
 SET province = 'BARCELONA'
 WHERE station_id = 'renfe:79608';
-
