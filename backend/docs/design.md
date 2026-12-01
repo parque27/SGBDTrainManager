@@ -64,8 +64,8 @@ backend/app/
 ├── db.py              PostgreSQL pool, fetch_all / fetch_one
 ├── cache.py           query cache: get_or_set, invalidate              (Redis keys cache:v1:*)
 ├── live/              read module for the replay's keys                (Redis, read only + sim:control)
-│   ├── snapshot.py    sim:snapshot → typed model, version check, filters (bbox, line, service)
-│   ├── trains.py      train:{id}, trail:{id}, trains:geo, trains:by_delay, idx:trains
+│   ├── snapshot.py    sim:snapshot → typed model, version check, filters (bbox, line, service, province)
+│   ├── trains.py      train:{id}, trail:{id}, trains:geo, trains:by_delay, idx:trains, sim:incidents
 │   ├── control.py     validate + HSET sim:control
 │   └── events.py      SUBSCRIBE ocemt:clock → SSE
 ├── repositories/      SQL only, one file per area, returns dicts       (no Redis, no HTTP)
@@ -88,17 +88,20 @@ Prefixes say where the answer comes from: `/live/...` = the shared clock (Redis)
 | `GET /clock` | `JSON.GET sim:snapshot $.simulated_at $.status $.speed $.range $.snapshot_id $.published_at` | |
 | `POST /clock` `{status?, speed?, seek?}` | `HSET sim:control` | **Admin only** (`X-Admin-Token`, 403 otherwise). **202**: the replay applies it within 0.5 s and announces it on `ocemt:clock`. Validation: status `playing`/`paused`, speed 1–600, seek = whole minute in UTC inside `range` (422 otherwise) |
 | `GET /live/events` (SSE) | `SUBSCRIBE ocemt:clock` | Forwards the JSON message (`simulated_at`, `status`, `speed`, `snapshot_id`). The web fetches the map only when `simulated_at` changes |
-| `GET /live/positions?bbox=&line=&service=` | `JSON.GET sim:snapshot` | GeoJSON FeatureCollection, filtered in Python (≈200 trains, ~87 KB) |
+| `GET /live/positions?bbox=&line=&service=&province=` | `JSON.GET sim:snapshot` | GeoJSON FeatureCollection, filtered in Python (≈200 trains, ~87 KB). Each train has `line`, `operator`, `service`, `province`, `train_number`, `headsign` |
 | `GET /trains/{train_id}` | `HGETALL train:{id}` | "El meu tren". 404 if it is not running this minute |
-| `GET /trains/{train_id}/trail` | `LRANGE trail:{id} 0 -1` | Last 30 positions (pending in Luchaco's next PR) |
+| `GET /trains/{train_id}/trail` | `LRANGE trail:{id} 0 -1` | Last 30 positions, newest first (`"lon,lat,time"`). Empty after a jump (seek, loop, Redis down) |
 | `GET /trains/near?lon=&lat=&radius_km=` | `GEOSEARCH trains:geo` | |
 | `GET /trains/delayed?limit=` | `ZRANGE trains:by_delay … REV` | |
-| `GET /trains/search?q=&service=&line=&next_station=&train_number=` | `FT.SEARCH idx:trains` | Also "trains approaching a station" (`next_station`) |
-| `GET /incidents/active` | `JSON.GET sim:incidents` | Pending in Luchaco's next PR |
-| `GET /stats/lines/{op}/{line}/delay` | `TS.RANGE ts:delay:line:…` (+ `ts:delay_max:…`) | Only the minutes already replayed; full days come from PostgreSQL |
+| `GET /trains/search?q=&service=&province=&line=&next_station=&train_number=&trip_id=` | `FT.SEARCH idx:trains` | `q` searches `headsign` (TEXT); the rest are TAG filters. Also "trains approaching a station" (`next_station`). FGC trains have no number: search them by `trip_id` |
+| `GET /incidents/active` | `JSON.GET sim:incidents` | Official incidents active in the current minute (written in the same MULTI/EXEC as the snapshot) |
+| `GET /stats/lines/{op}/{line}/delay?service=` | `TS.RANGE ts:delay:line:…` + `ts:delay_max:…` (`TS.MRANGE … FILTER service=…` for a service) | Average and max. Always **up to `simulated_at`**, never `+` (see §8, second lap). Only the minutes already replayed; full days come from PostgreSQL |
 
 When several live keys are read for one answer: `pipeline(transaction=True)` so they all belong to the same minute.
 If `sim:snapshot.version` is not `1`: log it and answer 503 instead of reading fields wrongly.
+RedisJSON keys (`sim:snapshot`, `sim:incidents`) are read with `r.json().get(...)` and returned as parsed objects:
+once `r.json()` has been used, redis-py also parses raw `execute_command("JSON.GET", …)` replies, so passing the
+raw text through is not possible.
 
 ### Time travel and reference data (PostgreSQL + query cache)
 
@@ -156,21 +159,31 @@ Decided:
   from `import.*` for now, **only inside `repositories/`**, so moving to `public` later changes a few SQL lines and
   nothing else. Joan is asked to add to `public` only the ones the user stories need (alerts + alert_targets,
   stop_arrivals for timetable vs reality); occupancy (FGC only) and cancellations stay in `import` unless needed.
+- **Second lap of the replay** (answered by Luchaco in PR #10, «La segunda vuelta» in `modelo-de-claves.md`):
+  - `ts:delay:*` / `ts:delay_max:*`: the same minutes are overwritten with the same values (`ON_DUPLICATE LAST`),
+    no duplicates or errors, but the rest of the day from the previous lap is still there → the backend always
+    queries up to `simulated_at`, never up to `+`.
+  - `hll:trains:{day}`: the replay resets that day and the following ones on start, on loop and on a backward
+    seek, so `PFCOUNT` = trains seen so far (from the start/seek minute if it began mid-day).
+  - `trail:{id}` starts empty after any jump; `events:trains` gets the detected incidents again with new ids
+    (correct for a live feed). Current-minute keys (`train:*`, `trains:geo`, `sim:*`, ...) are simply replaced.
+- **`ocemt:clock` message** is JSON (`simulated_at`, `status`, `speed`, `snapshot_id`), published on every new
+  minute, immediately when pause/speed change, and every 30 s while paused. `/live/events` forwards it as is.
 
 Open:
 
 - **ACL**: the backend connects as user `backend` when `REDIS_BACKEND_PASSWORD` is set in `.env` (already optional
   in this PR); Luchaco enables it in a later PR.
-- **Provinces**: many trains have no `province` until the province boundaries are in PostgreSQL (PR #8).
-- **Second lap of the replay** (Luchaco): what happens to the time series (`ts:delay:*`) and `hll:trains:{day}` when
-  the same minutes are written again?
+- **Provinces**: the replay takes each train's `province` from `public.provinces` (PR #8) when it exists, otherwise
+  from its station. With #8 loaded (and the replay restarted) 222 of 223 trains get one; the remaining train (in
+  Castellón) keeps its station's province.
 
 ## 9. Implementation plan (one ticket per PR, created after this design is reviewed)
 
 | PR | Scope | Depends on |
 |---|---|---|
 | 1 | API foundations (layers, schemas, validation, errors, `/meta`) + reference data: routes, shapes, stations, autocomplete, tracks | this design |
-| 2 | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, Luchaco's new fields for some filters |
+| 2 | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, PR #10 (new fields and filters) |
 | 3 | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
-| 4 | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, Luchaco's `trail:*` / `sim:incidents` |
+| 4 | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, PR #10 (`trail:*`, `sim:incidents`, `ts:delay_max:*`) |
 | 5 | Hardening: Redis circuit breaker, rate limit, CI pytest, Redis vs PostgreSQL benchmark, `EXPLAIN ANALYZE`, production compose | 2, 3 |
