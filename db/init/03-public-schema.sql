@@ -242,5 +242,54 @@ SELECT
 FROM import.stop_times
 ON CONFLICT (trip_id, stop_sequence) DO NOTHING;
 
-CREATE INDEX IF NOT EXISTS idx_stop_times_station ON public.stop_times (station_id);
 CREATE INDEX IF NOT EXISTS idx_stop_times_trip ON public.stop_times (trip_id);
+
+-- 10. ÍNDEX PER AL PANELL DE SORTIDES D'ESTACIONS
+CREATE INDEX IF NOT EXISTS idx_stop_times_station_departure ON public.stop_times (station_id, departure_time);
+
+-- 11. ÍNDEX I FUNCIÓ DE FIABILITAT PER NÚMERO DE TREN (últims X dies, màx 4; només aplica a RENFE, ja que FGC no informa train_number)
+CREATE INDEX IF NOT EXISTS idx_trips_train_number ON public.trips (train_number, service_date);
+
+DROP FUNCTION IF EXISTS public.train_reliability(VARCHAR, INTEGER);
+
+CREATE FUNCTION public.train_reliability(
+    p_train_number VARCHAR,
+    p_dies INTEGER DEFAULT 4
+)
+RETURNS TABLE (
+    train_number VARCHAR,
+    dies_analitzats INTEGER,
+    viatges BIGINT,
+    viatges_amb_retard BIGINT,
+    percentatge_retard NUMERIC(5,2),
+    percentatge_puntualitat NUMERIC(5,2)
+)
+LANGUAGE sql
+STABLE
+AS $$
+    WITH params AS (
+        SELECT LEAST(GREATEST(COALESCE(p_dies, 4), 1), 4) AS dies,
+               (SELECT MAX(service_date) FROM public.trips) AS max_date
+    ),
+    ultim_retard AS (
+        -- Últim retard reportat de cada viatge (≈ retard a l'arribada)
+        SELECT DISTINCT ON (td.trip_id) td.trip_id, td.delay_s
+        FROM params p
+        JOIN public.trips t
+          ON t.train_number = p_train_number
+         AND t.service_date > p.max_date - p.dies
+        JOIN public.trip_delays td ON td.trip_id = t.trip_id
+        WHERE td.delay_s IS NOT NULL
+        ORDER BY td.trip_id, td.time DESC
+    )
+    SELECT
+        p_train_number,
+        p.dies,
+        COUNT(u.trip_id),
+        COUNT(u.trip_id) FILTER (WHERE u.delay_s > 300),
+        ROUND(100.0 * COUNT(u.trip_id) FILTER (WHERE u.delay_s > 300)  / NULLIF(COUNT(u.trip_id), 0), 2),
+        ROUND(100.0 * COUNT(u.trip_id) FILTER (WHERE u.delay_s <= 300) / NULLIF(COUNT(u.trip_id), 0), 2)
+    FROM params p
+    LEFT JOIN ultim_retard u ON TRUE
+    GROUP BY p.dies;
+$$;
