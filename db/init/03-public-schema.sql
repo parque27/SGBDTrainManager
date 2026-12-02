@@ -293,3 +293,107 @@ AS $$
     LEFT JOIN ultim_retard u ON TRUE
     GROUP BY p.dies;
 $$;
+
+
+
+-- 12. AVISOS I DESTINATARIS (Alerts & Alert Targets)
+CREATE TABLE IF NOT EXISTS public.alerts (
+    alert_id TEXT PRIMARY KEY,
+    operator TEXT,
+    first_seen TIMESTAMPTZ,
+    last_seen TIMESTAMPTZ,
+    active_start TIMESTAMPTZ,
+    active_end TIMESTAMPTZ,
+    header TEXT,
+    description TEXT,
+    language TEXT,
+    live BOOLEAN
+);
+
+TRUNCATE TABLE public.alerts CASCADE;
+INSERT INTO public.alerts (
+    alert_id, operator, first_seen, last_seen, active_start, active_end,
+    header, description, language, live
+)
+SELECT
+    alert_id,
+    NULLIF(operator, ''),
+    first_seen,
+    last_seen,
+    active_start,
+    active_end,
+    NULLIF(header, ''),
+    NULLIF(description, ''),
+    NULLIF(language, ''),
+    live
+FROM import.alerts
+WHERE alert_id IS NOT NULL AND alert_id <> ''
+ON CONFLICT (alert_id) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_alerts_active_window ON public.alerts (active_start, active_end);
+CREATE INDEX IF NOT EXISTS idx_alerts_operator ON public.alerts (operator);
+
+CREATE TABLE IF NOT EXISTS public.alert_targets (
+    target_id BIGSERIAL PRIMARY KEY,
+    alert_id TEXT NOT NULL REFERENCES public.alerts(alert_id) ON DELETE CASCADE,
+    route_id TEXT NOT NULL DEFAULT '',
+    station_id TEXT NOT NULL DEFAULT '',
+    trip_id TEXT NOT NULL DEFAULT ''
+);
+
+TRUNCATE TABLE public.alert_targets;
+INSERT INTO public.alert_targets (alert_id, route_id, station_id, trip_id)
+SELECT DISTINCT
+    t.alert_id,
+    COALESCE(NULLIF(t.route_id, ''), ''),
+    COALESCE(NULLIF(t.station_id, ''), ''),
+    COALESCE(NULLIF(t.trip_id, ''), '')
+FROM import.alert_targets t
+JOIN public.alerts a ON a.alert_id = t.alert_id
+WHERE t.alert_id IS NOT NULL AND t.alert_id <> '';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alert_targets_natural
+    ON public.alert_targets (alert_id, route_id, station_id, trip_id);
+CREATE INDEX IF NOT EXISTS idx_alert_targets_alert ON public.alert_targets (alert_id);
+CREATE INDEX IF NOT EXISTS idx_alert_targets_route ON public.alert_targets (route_id) WHERE route_id <> '';
+CREATE INDEX IF NOT EXISTS idx_alert_targets_station ON public.alert_targets (station_id) WHERE station_id <> '';
+CREATE INDEX IF NOT EXISTS idx_alert_targets_trip ON public.alert_targets (trip_id) WHERE trip_id <> '';
+
+
+-- 13. ARRIBADES OBSERVADES PER PARADA (Stop Arrivals)
+CREATE TABLE IF NOT EXISTS public.stop_arrivals (
+    trip_id TEXT NOT NULL,
+    stop_sequence INTEGER NOT NULL,
+    station_id TEXT,
+    scheduled_arrival TIMESTAMPTZ,
+    observed_arrival TIMESTAMPTZ,
+    delay_s INTEGER,
+    skipped BOOLEAN,
+    PRIMARY KEY (trip_id, stop_sequence)
+);
+
+TRUNCATE TABLE public.stop_arrivals;
+INSERT INTO public.stop_arrivals (
+    trip_id, stop_sequence, station_id, scheduled_arrival, observed_arrival, delay_s, skipped
+)
+SELECT
+    trip_id,
+    stop_sequence,
+    NULLIF(station_id, ''),
+    scheduled_arrival,
+    observed_arrival,
+    delay_s,
+    skipped
+FROM import.stop_arrivals
+WHERE trip_id IS NOT NULL AND trip_id <> '' AND stop_sequence IS NOT NULL
+ON CONFLICT (trip_id, stop_sequence) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_stop_arrivals_station ON public.stop_arrivals (station_id);
+
+
+-- 14. AJUST D'ÍNDEXS A PUBLIC.POSITIONS
+-- idx_positions_time és redundant amb PRIMARY KEY (time, train_id)
+DROP INDEX IF EXISTS public.idx_positions_time;
+
+-- Afavorix /history/trains/{train_id}/path?from=&to=
+CREATE INDEX IF NOT EXISTS idx_positions_train_time ON public.positions (train_id, "time");
