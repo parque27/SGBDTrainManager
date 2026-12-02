@@ -251,10 +251,12 @@ CREATE INDEX IF NOT EXISTS idx_stop_times_station_departure ON public.stop_times
 CREATE INDEX IF NOT EXISTS idx_trips_train_number ON public.trips (train_number, service_date);
 
 DROP FUNCTION IF EXISTS public.train_reliability(VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS public.train_reliability(VARCHAR, INTEGER, DATE);
 
 CREATE FUNCTION public.train_reliability(
     p_train_number VARCHAR,
-    p_dies INTEGER DEFAULT 4
+    p_dies INTEGER DEFAULT 4,
+    p_data_ref DATE DEFAULT NULL
 )
 RETURNS TABLE (
     train_number VARCHAR,
@@ -269,7 +271,7 @@ STABLE
 AS $$
     WITH params AS (
         SELECT LEAST(GREATEST(COALESCE(p_dies, 4), 1), 4) AS dies,
-               (SELECT MAX(service_date) FROM public.trips) AS max_date
+               COALESCE(p_data_ref, (SELECT MAX(service_date) FROM public.trips)) AS ref_date
     ),
     ultim_retard AS (
         -- Últim retard reportat de cada viatge (≈ retard a l'arribada)
@@ -277,7 +279,8 @@ AS $$
         FROM params p
         JOIN public.trips t
           ON t.train_number = p_train_number
-         AND t.service_date > p.max_date - p.dies
+         AND t.service_date <= p.ref_date
+         AND t.service_date > p.ref_date - p.dies
         JOIN public.trip_delays td ON td.trip_id = t.trip_id
         WHERE td.delay_s IS NOT NULL
         ORDER BY td.trip_id, td.time DESC
@@ -293,8 +296,6 @@ AS $$
     LEFT JOIN ultim_retard u ON TRUE
     GROUP BY p.dies;
 $$;
-
-
 
 -- 12. AVISOS I DESTINATARIS (Alerts & Alert Targets)
 CREATE TABLE IF NOT EXISTS public.alerts (
