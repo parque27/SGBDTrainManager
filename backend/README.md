@@ -98,8 +98,11 @@ regenerated with `docker compose exec backend python -m scripts.measure`.
 ## Tests
 
 ```bash
-docker compose exec backend pytest
+docker compose exec backend pytest                    # 72 tests
+docker compose exec backend python -m scripts.smoke   # every endpoint once (37 checks)
 ```
+
+All the ways to check the API, with recorded results: [docs/testing.md](docs/testing.md).
 
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
