@@ -51,6 +51,17 @@ Full contract (parameters, response models, errors) at http://localhost:8080/doc
 | `GET /stations?bbox=` | PostgreSQL + cache | The 412 stations as GeoJSON points, optionally inside a bbox. |
 | `GET /stations/autocomplete?q=` | Redis (`idx:stations`) | Prefix search on station names: `barc sants` → Barcelona-Sants. |
 | `GET /tracks?bbox=&tolerance=` | PostgreSQL + cache | OSM rail tracks inside the bbox (required), simplified, as GeoJSON text. |
+| `GET /clock` | Redis (`sim:snapshot`) | Simulated time, status, speed, range. |
+| `POST /clock` | Redis (`sim:control`) | **Admin only** (`X-Admin-Token` = `ADMIN_TOKEN`): `{status?, speed?, seek?}` → 202. |
+| `GET /live/events` | Redis Pub/Sub `ocemt:clock` | Server-Sent Events: one message per new minute / pause / speed change. |
+| `GET /live/positions?bbox=&line=&service=&province=&operator=` | Redis (`sim:snapshot`) | GeoJSON of the trains running now, filtered. |
+| `GET /trains/{train_id}` | Redis (`train:{id}`) | One train now. 404 if it is not running in this minute. |
+| `GET /trains/near?lon=&lat=&radius_km=` | Redis (`trains:geo`) | Trains near a point, nearest first. |
+| `GET /trains/delayed?limit=` | Redis (`trains:by_delay`) | Most delayed trains and how many run over 15 min late. |
+| `GET /trains/search?q=&line=&service=&province=&next_station=&train_number=&trip_id=…` | Redis (`idx:trains`) | Search and filters over the trains running now. |
+
+Live endpoints answer **503** when the replay is not running (no `sim:snapshot`): the API never shows a frozen or
+invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
 
 `bbox` is always `min_lon,min_lat,max_lon,max_lat` (e.g. `2.10,41.30,2.25,41.45`); a malformed one is 422.
 
@@ -62,6 +73,8 @@ docker compose exec backend pytest
 
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
+- `tests/test_live.py`: live endpoints against the running replay (skipped if it is stopped), plus fakes for the
+  503 cases, the clock validation (never writes the shared `sim:control`) and the SSE stream.
 
 ## Layout
 
