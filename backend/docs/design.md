@@ -113,12 +113,12 @@ raw text through is not possible.
 | `GET /stations?bbox=` | `public.stations` (GeoJSON, `province`) | 1 h |
 | `GET /stations/autocomplete?q=` | Redis `FT.SEARCH idx:stations` (no cache needed) | – |
 | `GET /tracks?bbox=` | `public.tracks` (bbox **required**, simplified geometry) | 1 h |
-| `GET /history/positions?at=&bbox=` | `public.positions WHERE time = :minute` | 5 min |
+| `GET /history/positions?at=&bbox=&line=&service=&province=` | `public.positions WHERE time = :minute` (PK), one cache key per minute; bbox and filters applied after the cache | 5 min |
 | `GET /history/trains/{train_id}/path?from=&to=` | `public.positions` | 5 min |
 | `GET /trips/{trip_id}` | `public.trips` + `stop_times` + observed arrivals | 1 h |
 | `GET /trips/{trip_id}/delays` | `public.trip_delays` | 1 h |
-| `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays` | 1 h (timetable) |
-| `GET /trains/by-number/{train_number}/reliability?days=` | `public.train_reliability(train_number, days)` (PR #8), days 1–4 | 1 h |
+| `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays`; with `at` (time travel) the delays come from `trip_delays` | 1 h (timetable) |
+| `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | `public.train_reliability(train_number, days, ref_date)` (PR #8, #12), days 1–4; default `ref_date` = day before the simulated today | 1 h |
 | `GET /incidents?from=&to=&route_id=` | `public.incidents` | 1 h |
 | `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12) | 1 h |
 

@@ -59,6 +59,12 @@ Full contract (parameters, response models, errors) at http://localhost:8080/doc
 | `GET /trains/near?lon=&lat=&radius_km=` | Redis (`trains:geo`) | Trains near a point, nearest first. |
 | `GET /trains/delayed?limit=` | Redis (`trains:by_delay`) | Most delayed trains and how many run over 15 min late. |
 | `GET /trains/search?q=&line=&service=&province=&next_station=&train_number=&trip_id=…` | Redis (`idx:trains`) | Search and filters over the trains running now. |
+| `GET /history/positions?at=&bbox=&line=&service=&province=` | PostgreSQL + cache | The map at a past minute (same fields as live). |
+| `GET /history/trains/{train_id}/path?from=&to=` | PostgreSQL + cache | Positions of one train in a window (≤ 24 h) + LineString. |
+| `GET /trips/{trip_id}` | PostgreSQL + cache | Trip, line and every stop: timetable vs observed arrival and delay. |
+| `GET /trips/{trip_id}/delays` | PostgreSQL + cache | Delay reported each minute (chart). |
+| `GET /stations/{station_id}/departures?at=` | PostgreSQL + cache + Redis | Departures board. Live: simulated clock + `live:delays`; with `at`: time travel. |
+| `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | PostgreSQL + cache | % of trips over 5 min late (`train_reliability()`). |
 
 Live endpoints answer **503** when the replay is not running (no `sim:snapshot`): the API never shows a frozen or
 invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
@@ -73,6 +79,7 @@ docker compose exec backend pytest
 
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
+- `tests/test_history.py`: time travel, trips, departures (live and history) and reliability.
 - `tests/test_live.py`: live endpoints against the running replay (skipped if it is stopped), plus fakes for the
   503 cases, the clock validation (never writes the shared `sim:control`) and the SSE stream.
 
