@@ -1,5 +1,4 @@
 import {
-  Search,
   SlidersHorizontal,
   Layers,
   Construction,
@@ -9,9 +8,12 @@ import type { RouteCatalog } from '../../utils/routeCatalog'
 import LineFilter from '../filters/LineFilter'
 import ProvinceFilter from '../filters/ProvinceFilter'
 import ServiceFilter from '../filters/ServiceFilter'
+import TrainSearchForm from '../search/TrainSearchForm'
+import type { TrainSearchProps } from '../search/TrainSearchForm'
 
 interface SidebarProps {
   open: boolean
+  trainSearch: TrainSearchProps
   filters: TrainFilters
   catalog: RouteCatalog
   onChangeFilters: (filters: TrainFilters) => void
@@ -20,7 +22,7 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  open, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
+  open, trainSearch, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
 }: SidebarProps) {
   return (
     <aside
@@ -40,24 +42,7 @@ export default function Sidebar({
 
       <div className="space-y-6 p-4">
 
-        {/* CU01 - El meu tren */}
-        <section>
-          <h3 className="mb-3 text-sm font-semibold">
-            El meu tren
-          </h3>
-
-          <div className="flex items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2.5">
-            <Search size={16} className="text-app-muted" />
-
-            <input
-              type="search"
-              placeholder="Cercar tren o estació..."
-              aria-label="Cercar tren o estació"
-              disabled
-              className="w-full bg-transparent text-sm outline-none placeholder:text-app-muted"
-            />
-          </div>
-        </section>
+        <TrainSearchForm {...trainSearch} />
 
         <button
           type="button"

@@ -1,0 +1,46 @@
+import { serviceLabels, provinceLabels } from '../../types/filters'
+import type { Province, Service } from '../../types/filters'
+import type { LiveTrainDetail } from '../../types/live'
+import { formatDelay, formatMovement, formatOperator, formatSpeed, formatTrainTime, unavailable } from '../../utils/trainPresentation'
+import TrainLineBadge from './TrainLineBadge'
+
+export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
+  const service = serviceLabels[train.service as Service] ?? unavailable
+  const province = provinceLabels[train.province as Province] ?? unavailable
+  const fields = [
+    ['Operador', formatOperator(train.operator)],
+    ['Servei', service],
+    ['Retard', formatDelay(train.delay_s)],
+    ['Velocitat', formatSpeed(train.speed_kmh)],
+    ['Estat', formatMovement(train.movement)],
+    ...(train.movement === 'stopped_station' ? [['Estació actual', train.station_name || unavailable]] : []),
+    ['Pròxima estació', train.next_station_name || unavailable],
+    ['Província', province],
+    ['Hora simulada', formatTrainTime(train.time)],
+  ]
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <TrainLineBadge line={train.line} color={train.color} />
+        {train.train_number && <span className="text-sm font-medium">Tren {train.train_number}</span>}
+      </div>
+      <p className="font-semibold">{train.headsign || 'Destinació no disponible'}</p>
+      <dl className="space-y-2 text-sm">
+        {fields.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-2 gap-3">
+            <dt className="text-app-muted">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <details className="border-t border-app-border pt-2 text-xs">
+        <summary className="cursor-pointer text-app-muted">Identificadors</summary>
+        <dl className="mt-2 space-y-2">
+          <div><dt className="text-app-muted">ID del tren</dt><dd className="break-all">{train.train_id}</dd></div>
+          <div><dt className="text-app-muted">ID del viatge</dt><dd className="break-all">{train.trip_id ?? unavailable}</dd></div>
+        </dl>
+      </details>
+    </>
+  )
+}

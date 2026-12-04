@@ -4,13 +4,17 @@ import { Info } from 'lucide-react'
 import Header from './components/layout/Header'
 import Sidebar from './components/layout/Sidebar'
 import TrainMap from './components/map/TrainMap'
-import DetailsPanel from './components/details/DetailsPanel'
+import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
+import TrainDetails from './components/details/TrainDetails'
 import StatsPanel from './components/charts/StatsPanel'
 import { toTrainGeoJson } from './components/map/trainGeoJson'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
 import { useRouteCatalog } from './hooks/useRouteCatalog'
+import useTrainSelection from './hooks/useTrainSelection'
 import { initialTrainFilters } from './types/filters'
 import { filterTrainPositions } from './utils/trainFilters'
+import type { TrainAvailability } from './hooks/useTrainSelection'
+import type { TrainIdentity } from './utils/trainIdentity'
 
 const connectionIssues = {
   backend: 'Servidor no disponible. Reintentant la connexió…',
@@ -20,14 +24,25 @@ const connectionIssues = {
   stream: 'Connexió amb la simulació interrompuda. Reconnectant…',
 }
 
+const availabilityMessages: Record<Exclude<TrainAvailability, 'visible'>, string> = {
+  updating: 'Actualitzant el snapshot de la simulació…',
+  offline: 'El directe està desconnectat. Recuperarem la fitxa quan tornin les dades.',
+  absent: 'El tren seleccionat no circula en aquest minut simulat.',
+  hidden: 'El tren està ocult pels filtres del mapa.',
+  'no-position': 'El tren no té una posició vàlida al mapa en aquest minut.',
+}
+
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [filters, setFilters] = useState(initialTrainFilters)
-  const { connection, issue, clock, positions, metadata } = useLiveSimulation()
+  const { connection, issue, clock, positions, metadata, cycle, trailStarts } = useLiveSimulation()
   const { catalog, retry } = useRouteCatalog()
   const visiblePositions = useMemo(() => filterTrainPositions(positions, filters), [positions, filters])
   const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
+  const selected = useTrainSelection({
+    positions, visiblePositions, trains, cycle, trailStarts, connected: connection === 'connected',
+  })
   const visibleCount = positions ? trains.features.length : null
   let emptyMessage = ''
   if (positions && visibleCount === 0) {
@@ -43,6 +58,15 @@ export default function App() {
     connected: 'Simulació connectada',
     reconnecting: 'Simulació desconnectada',
   }[connection]
+
+  function openTrain(identity: TrainIdentity, center: boolean) {
+    if (selected.selectTrain(identity, center)) setDetailsOpen(true)
+  }
+
+  function closeDetails() {
+    setDetailsOpen(false)
+    selected.clearSelection()
+  }
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-app-text">
@@ -61,6 +85,7 @@ export default function App() {
 
         <Sidebar
           open={sidebarOpen}
+          trainSearch={{ positions, cycle, onSelect: (train) => openTrain(train, true) }}
           filters={filters}
           catalog={catalog}
           onChangeFilters={setFilters}
@@ -73,7 +98,20 @@ export default function App() {
           {/* Mapa principal */}
           <div className="relative min-h-0 flex-1">
 
-            <TrainMap trains={trains} />
+            <TrainMap
+              trains={trains}
+              trail={selected.trailGeoJson}
+              selectedId={selected.coordinates ? selected.selection?.train_id ?? null : null}
+              coordinates={selected.coordinates}
+              following={selected.following}
+              centerRequest={selected.centerRequest}
+              onSelectTrain={(identity) => {
+                if (trains.features.some(({ properties }) => properties.train_id === identity.train_id)) {
+                  openTrain(identity, false)
+                }
+              }}
+              onManualPan={selected.stopFollowing}
+            />
 
             <div className="absolute left-4 top-4 z-10 max-w-64 rounded-lg border border-app-border bg-app-panel/95 px-3 py-2 shadow-lg">
               <p className="text-xs text-app-muted">
@@ -113,8 +151,50 @@ export default function App() {
 
             {detailsOpen && (
               <DetailsPanel
-                onClose={() => setDetailsOpen(false)}
-              />
+                title={selected.selection ? 'Fitxa del tren' : 'Informació'}
+                onClose={closeDetails}
+              >
+                {selected.selection && (
+                  <>
+                    {selected.train
+                      ? <TrainDetails train={selected.train} />
+                      : <p className="break-all text-sm font-medium">{selected.selection.train_id}</p>}
+                    {selected.availability !== 'visible' && (
+                      <p role="status" className="text-sm text-amber-300">{availabilityMessages[selected.availability]}</p>
+                    )}
+                    {selected.availability === 'hidden' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilters(initialTrainFilters)
+                          selected.centerUnfilteredTrain()
+                        }}
+                        className="rounded-lg border border-app-border px-3 py-1.5 text-sm hover:bg-app-surface"
+                      >
+                        Restablir filtres i localitzar el tren
+                      </button>
+                    )}
+                    {selected.detailError && (
+                      <p role="status" className="text-xs text-amber-300">Fitxa del servidor · {selected.detailError}</p>
+                    )}
+                    <TrainControls
+                      canLocate={selected.availability === 'visible'}
+                      canShowTrail={selected.availability === 'visible'}
+                      following={selected.following}
+                      showTrail={selected.showTrail}
+                      onCenter={selected.centerTrain}
+                      onFollow={selected.setFollowing}
+                      onShowTrail={selected.setShowTrail}
+                    />
+                    {selected.showTrail && selected.availability === 'visible' && !selected.trailHasLine && (
+                      <p role="status" className={selected.trailError ? 'text-xs text-amber-300' : 'text-xs text-app-muted'}>
+                        {selected.trailError ? `Estela · ${selected.trailError}`
+                          : selected.trailPending ? 'Carregant l’estela…' : 'No hi ha prou punts d’estela verificats en aquest minut.'}
+                      </p>
+                    )}
+                  </>
+                )}
+              </DetailsPanel>
             )}
           </div>
 

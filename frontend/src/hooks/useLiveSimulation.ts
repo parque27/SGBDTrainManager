@@ -4,6 +4,7 @@ import { getClock, getLivePositions, openClockEvents, parseClockEvent } from '..
 import { getHealth, getMetadata } from '../api/system'
 import type { Clock, ClockEvent, LivePositions } from '../types/live'
 import type { Health, Metadata } from '../types/system'
+import { trainTrailStarts } from '../utils/trainIdentity'
 
 type Connection = 'loading' | 'connected' | 'reconnecting'
 type ConnectionIssue = 'backend' | 'redis' | 'unavailable' | 'rate-limit' | 'stream'
@@ -13,6 +14,8 @@ interface LiveState {
   issue: ConnectionIssue | null
   clock: Clock | null
   positions: LivePositions | null
+  cycle: number
+  trailStarts: ReturnType<typeof trainTrailStarts> | null
 }
 
 const initialState: LiveState = {
@@ -20,6 +23,8 @@ const initialState: LiveState = {
   issue: null,
   clock: null,
   positions: null,
+  cycle: 0,
+  trailStarts: null,
 }
 
 function retryDelay(error: unknown, failures: number) {
@@ -53,6 +58,11 @@ export function useLiveSimulation() {
     let reconnectTimer: number | undefined
     let metadataTimer: number | undefined
     let failures = 0
+    let cycle = 0
+    let lastClockMinute: number | undefined
+    let lastSnapshot: LivePositions | null = null
+    let trailStarts: LiveState['trailStarts'] = null
+    let trailDiscontinuity = false
 
     async function loadMetadata(attempts = 0) {
       try {
@@ -90,14 +100,33 @@ export function useLiveSimulation() {
       function reconnect(issue: ConnectionIssue, error?: unknown) {
         if (signal.aborted) return
         stopAttempt?.()
-        setLive({ ...initialState, connection: 'reconnecting', issue })
+        setLive({ ...initialState, connection: 'reconnecting', issue, cycle })
         reconnectTimer = window.setTimeout(() => void connect(), retryDelay(error, failures++))
       }
 
       function publish() {
         if (!receivedEvent || !clock) return
-        if (positions) failures = 0
-        setLive({ connection: 'connected', issue: null, clock, positions })
+        const minute = Date.parse(clock.simulated_at)
+        if (lastClockMinute !== undefined && minute !== lastClockMinute) {
+          if (minute < lastClockMinute) cycle++
+          if (minute - lastClockMinute !== 60_000) trailDiscontinuity = true
+        }
+        lastClockMinute = minute
+        if (positions) {
+          failures = 0
+          if (positions !== lastSnapshot) {
+            const gap = lastSnapshot && minute - Date.parse(lastSnapshot.simulated_at)
+            trailStarts = trainTrailStarts(
+              positions.features.map(({ properties }) => properties),
+              trailStarts,
+              minute,
+              trailDiscontinuity || (gap !== null && gap !== 0 && gap !== 60_000),
+            )
+            trailDiscontinuity = false
+            lastSnapshot = positions
+          }
+        }
+        setLive({ connection: 'connected', issue: null, clock, positions, cycle, trailStarts })
       }
 
       function matchesMinute(data: LivePositions, current: Clock) {

@@ -46,3 +46,25 @@ export interface LivePositions {
   count: number
   total: number
 }
+
+export interface TrainSearch {
+  simulated_at: string | null
+  total: number
+  trains: LiveTrain[]
+}
+
+export interface LiveTrainDetail extends LiveTrain {
+  time?: string | null
+}
+
+export interface TrailPoint {
+  lon: number
+  lat: number
+  time: string
+}
+
+export interface Trail {
+  train_id: string
+  count: number
+  points: TrailPoint[]
+}
