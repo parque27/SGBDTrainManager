@@ -5,8 +5,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.live import snapshot, trains
+from app.live import snapshot, stats, trains
 from app.schemas.common import NOT_FOUND, UNAVAILABLE
+from app.schemas.events import Trail
 from app.schemas.live import DelayedTrains, LiveTrainDetail, NearTrains, TrainSearch
 
 router = APIRouter(prefix="/trains", tags=["live"], responses=UNAVAILABLE)
@@ -63,6 +64,17 @@ async def trains_search(
     )
     now, total, found = await trains.search(query, limit, offset)
     return {"simulated_at": now, "total": total, "trains": found}
+
+
+@router.get("/{train_id}/trail", response_model=Trail, responses=NOT_FOUND)
+async def get_trail(train_id: str) -> dict:
+    """Last positions of a train, oldest first, up to 30 simulated minutes (`LRANGE trail:{id}`). Empty right after
+    the train appears or after a jump (seek, new lap): points of different hours are never joined."""
+    await _ensure_live()
+    running, points = await stats.trail(train_id)
+    if not running:
+        raise HTTPException(404, f"Train {train_id!r} is not running in the current simulated minute.")
+    return {"train_id": train_id, "count": len(points), "points": points}
 
 
 @router.get("/{train_id}", response_model=LiveTrainDetail, responses=NOT_FOUND)
