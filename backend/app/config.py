@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # Frontend origins allowed to call the API
     cors_origins: list[str] = ["http://localhost:8100", "http://localhost:5173"]
 
+    # `sim` = replay of the five recorded days (the only source of the MVP)
+    data_source: str = "sim"
+    api_version: str = "0.2.0"
+
     @property
     def postgres_conninfo(self) -> str:
         return (

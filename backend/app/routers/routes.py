@@ -1,39 +1,31 @@
-"""Example endpoint using the cache: the list of lines.
-
-Reads `public.routes` (KAN-9). Cache key follows redis/docs/modelo-de-claves.md (`cache:v1:...`).
-The `X-Cache` response header says where the answer came from: HIT (Redis) or MISS (PostgreSQL).
-"""
+"""Lines (public.routes) and their shapes. Cached in Redis (`cache:v1:...`); `X-Cache` says HIT or MISS."""
 
 from fastapi import APIRouter, HTTPException, Response
-from psycopg.errors import UndefinedTable
 
-from app import cache, db
+from app.routers.common import mark_cache
+from app.schemas.common import NOT_FOUND, UNAVAILABLE
+from app.schemas.network import Route, ShapeCollection
+from app.services import network
 
-router = APIRouter(prefix="/routes", tags=["network"])
+router = APIRouter(prefix="/routes", tags=["network"], responses=UNAVAILABLE)
 
-ROUTES_KEY = "cache:v1:routes:all"
-ROUTES_TTL = 3600  # static network data: one hour
-
-
-async def _load_routes() -> list[dict]:
-    return await db.fetch_all(
-        """
-        SELECT route_id, operator, service, short_name, long_name, color
-        FROM public.routes
-        ORDER BY operator, short_name
-        """
-    )
+ROUTES_KEY = network.ROUTES_KEY  # used by the tests
 
 
-@router.get("")
+@router.get("", response_model=list[Route])
 async def list_routes(response: Response) -> list[dict]:
-    try:
-        routes, source = await cache.get_or_set(ROUTES_KEY, _load_routes, ttl=ROUTES_TTL)
-    except UndefinedTable as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Table public.routes not found: the database was created before db/init existed, "
-            "recreate it with `docker compose down -v && docker compose up -d --build`.",
-        ) from exc
-    response.headers["X-Cache"] = "HIT" if source == "cache" else "MISS"
+    """Every line (one `route_id` per operator line, sometimes per direction), with its colour."""
+    routes, source = await network.routes()
+    mark_cache(response, source)
     return routes
+
+
+@router.get("/{route_id}/shape", response_model=ShapeCollection, responses=NOT_FOUND)
+async def route_shape(route_id: str, response: Response) -> dict:
+    """Geometry of a line as GeoJSON: one feature per distinct shape of its trips (usually one per direction).
+    Lines without shapes in the timetable (some RENFE ones) return an empty collection."""
+    shape, source = await network.route_shape(route_id)
+    if shape is None:
+        raise HTTPException(404, f"Unknown route_id {route_id!r}")
+    mark_cache(response, source)
+    return shape

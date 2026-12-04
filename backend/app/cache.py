@@ -81,6 +81,31 @@ async def get_or_set(
     return value, "database"
 
 
+async def get_or_set_text(
+    key: str,
+    loader: Callable[[], Awaitable[str]],
+    ttl: int | None = None,
+) -> tuple[str, CacheSource]:
+    """Like get_or_set for a text that is already JSON (big GeoJSON built by PostGIS): stored and returned
+    as is, without parsing it into Python objects and encoding it again."""
+    redis = get_redis()
+    try:
+        cached = await redis.get(key)
+        if cached is not None:
+            return cached, "cache"
+    except RedisError as exc:
+        log.warning("Redis read failed for %s, falling back to PostgreSQL: %s", key, exc)
+
+    value = await loader()
+
+    try:
+        await redis.set(key, value, ex=ttl or _default_ttl)
+    except RedisError as exc:
+        log.warning("Redis write failed for %s: %s", key, exc)
+
+    return value, "database"
+
+
 async def invalidate(*keys: str) -> None:
     if keys:
         await get_redis().delete(*keys)

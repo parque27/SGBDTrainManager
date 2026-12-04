@@ -39,10 +39,20 @@ docker compose up -d --build
 
 ## Endpoints
 
-| Endpoint | What it does |
-|---|---|
-| `GET /health` | Checks PostgreSQL (with PostGIS version) and Redis. 200 if both answer, 503 otherwise. |
-| `GET /routes` | Example cached endpoint: all lines from `public.routes`. `X-Cache` header says HIT or MISS. |
+Full contract (parameters, response models, errors) at http://localhost:8080/docs. Cached endpoints send
+`X-Cache: HIT` (Redis) or `MISS` (PostgreSQL). All times are UTC ISO-8601.
+
+| Endpoint | Source | What it does |
+|---|---|---|
+| `GET /health` | both | Checks PostgreSQL (with PostGIS version) and Redis. 200 if both answer, 503 otherwise. |
+| `GET /meta` | – | Data window (2026-11-01T23:00Z → 2026-11-06T23:00Z), data source, credits the web must show. |
+| `GET /routes` | PostgreSQL + cache | Every line with its colour. |
+| `GET /routes/{route_id}/shape` | PostgreSQL + cache | GeoJSON of the line's shapes (one per direction). 404 if unknown. |
+| `GET /stations?bbox=` | PostgreSQL + cache | The 412 stations as GeoJSON points, optionally inside a bbox. |
+| `GET /stations/autocomplete?q=` | Redis (`idx:stations`) | Prefix search on station names: `barc sants` → Barcelona-Sants. |
+| `GET /tracks?bbox=&tolerance=` | PostgreSQL + cache | OSM rail tracks inside the bbox (required), simplified, as GeoJSON text. |
+
+`bbox` is always `min_lon,min_lat,max_lon,max_lat` (e.g. `2.10,41.30,2.25,41.45`); a malformed one is 422.
 
 ## Tests
 
@@ -50,23 +60,30 @@ docker compose up -d --build
 docker compose exec backend pytest
 ```
 
-- `tests/test_cache.py`: the cache-aside helper (hit, miss, TTL, Redis down), no databases needed.
-- `tests/test_integration.py`: `/health` and `/routes` against the real PostgreSQL and Redis.
+- `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
+- `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
 
 ## Layout
 
 ```
 backend/
 ├── app/
-│   ├── main.py         FastAPI app, opens/closes the connections (lifespan), CORS
+│   ├── main.py         FastAPI app, opens/closes the connections (lifespan), CORS, OpenAPI text
 │   ├── config.py       settings from environment variables / .env
 │   ├── db.py           PostgreSQL async connection pool (psycopg 3)
-│   ├── cache.py        Redis client + get_or_set (cache-aside)
-│   └── routers/        one file per group of endpoints
+│   ├── cache.py        Redis client + get_or_set / get_or_set_text (cache-aside)
+│   ├── errors.py       data source failures -> 503 with a clear message
+│   ├── timeutil.py     UTC minutes, recorded window checks (422), Madrid dates
+│   ├── geo.py          bbox parsing (422) and GeoJSON helpers
+│   ├── live/           reads the replay's Redis keys (read only, except sim:control)
+│   ├── repositories/   SQL only, one file per area (no Redis, no HTTP)
+│   ├── services/       picks the source, builds cache keys and GeoJSON
+│   ├── schemas/        Pydantic response models (the contract shown in /docs)
+│   └── routers/        HTTP only: parameters, status codes, response models
 └── tests/
 ```
 
-To add a cached endpoint: write the SQL in a loader function and wrap it with `cache.get_or_set`
-(see `app/routers/routes.py`). Queries read the `public` schema (KAN-9).
+To add a cached endpoint: SQL in `repositories/`, the cache key and TTL in `services/` (`cache.get_or_set`),
+the HTTP part in `routers/` (see `routes.py`). Queries read the `public` schema (KAN-9).
 Cache keys follow the Redis contract in [`redis/docs/modelo-de-claves.md`](../redis/docs/modelo-de-claves.md):
 `cache:v1:{query}:{parameters}`.

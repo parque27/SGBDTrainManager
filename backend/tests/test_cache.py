@@ -91,3 +91,22 @@ def test_miss_and_hit_return_the_same_json(fake):
 
     assert source == "cache"
     assert miss == hit == [{"time": "2026-11-05T07:00:00+00:00", "pct": 97.5}]
+
+
+def test_text_cache_stores_the_text_as_is(fake):
+    redis = fake()
+    loader, calls = counting_loader('{"type" : "FeatureCollection", "features" : []}')
+
+    miss = asyncio.run(cache.get_or_set_text("t", loader, ttl=60))
+    hit = asyncio.run(cache.get_or_set_text("t", loader, ttl=60))
+
+    assert miss == (redis.store["t"], "database")
+    assert hit == (redis.store["t"], "cache")
+    assert calls["n"] == 1 and redis.ttls["t"] == 60
+
+
+def test_text_cache_redis_down_falls_back_to_loader(fake):
+    fake(fail=True)
+    loader, calls = counting_loader("{}")
+    assert asyncio.run(cache.get_or_set_text("t", loader)) == ("{}", "database")
+    assert calls["n"] == 1

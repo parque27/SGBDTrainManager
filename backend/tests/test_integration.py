@@ -4,16 +4,8 @@ Run inside the backend container:  docker compose exec backend pytest
 """
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
 from app.routers.routes import ROUTES_KEY
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:  # runs the lifespan: opens the pool and the Redis client
-        yield c
 
 
 def test_health_both_databases_ok(client):
@@ -46,13 +38,13 @@ def test_database_unavailable_returns_503(client, monkeypatch):
     from psycopg_pool import PoolTimeout
 
     from app import cache
-    from app.routers import routes
+    from app.repositories import network as repo
 
     async def no_database():
         raise PoolTimeout("couldn't get a connection")
 
     client.portal.call(cache.invalidate, ROUTES_KEY)
-    monkeypatch.setattr(routes, "_load_routes", no_database)
+    monkeypatch.setattr(repo, "list_routes", no_database)
 
     r = client.get("/routes")
     assert r.status_code == 503

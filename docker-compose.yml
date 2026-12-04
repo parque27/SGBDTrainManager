@@ -75,6 +75,7 @@ services:
       - REDIS_USERNAME=${REDIS_BACKEND_PASSWORD:+backend}
       - REDIS_PASSWORD=${REDIS_BACKEND_PASSWORD:-}
       - CACHE_DEFAULT_TTL=${CACHE_DEFAULT_TTL:-300}
+      - DATA_SOURCE=${DATA_SOURCE:-sim}
       - WATCHFILES_FORCE_POLLING=true
     # Development: the code is mounted and uvicorn reloads on every change.
     volumes:
