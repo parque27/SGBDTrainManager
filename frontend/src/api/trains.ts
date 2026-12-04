@@ -5,6 +5,7 @@ interface TrainSearchParams {
   train_number?: string
   q?: string
   trip_id?: string
+  next_station?: string
   limit?: number
   offset?: number
 }
@@ -39,8 +40,4 @@ export function trainRequestError(error: unknown) {
   return 'No s’ha pogut completar la consulta.'
 }
 
-export function trainRetryWait(error: unknown) {
-  if (error instanceof NetworkError) return 5_000
-  if (!(error instanceof HttpError)) return null
-  return error.retryAfterMs ?? (error.status === 429 ? 60_000 : error.status === 503 ? 5_000 : null)
-}
+export { requestRetryWait as trainRetryWait } from './http'

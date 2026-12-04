@@ -14,6 +14,8 @@ import type { TrainSearchProps } from '../search/TrainSearchForm'
 interface SidebarProps {
   open: boolean
   trainSearch: TrainSearchProps
+  layers: { tracks: boolean; stations: boolean }
+  onToggleLayer: (layer: 'tracks' | 'stations', visible: boolean) => void
   filters: TrainFilters
   catalog: RouteCatalog
   onChangeFilters: (filters: TrainFilters) => void
@@ -22,7 +24,7 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  open, trainSearch, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
+  open, trainSearch, layers, onToggleLayer, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
 }: SidebarProps) {
   return (
     <aside
@@ -77,19 +79,20 @@ export default function Sidebar({
           </h3>
 
           <div className="space-y-3">
-            {[
-              'Vies ferroviàries',
-              'Estacions',
-              'Incidències',
-            ].map((layer) => (
-              <label
-                key={layer}
-                className="flex items-center justify-between text-sm text-app-muted"
-              >
-                {layer}
+            {([
+              ['tracks', 'Vies ferroviàries'],
+              ['stations', 'Estacions'],
+              ['incidents', 'Incidències'],
+            ] as const).map(([layer, label]) => (
+              <label key={layer} className="flex items-center justify-between text-sm text-app-muted">
+                {label}
                 <input
                   type="checkbox"
-                  disabled
+                  checked={layer !== 'incidents' && layers[layer]}
+                  disabled={layer === 'incidents'}
+                  onChange={(event) => {
+                    if (layer !== 'incidents') onToggleLayer(layer, event.target.checked)
+                  }}
                   className="h-4 w-4 accent-sky-500"
                 />
               </label>

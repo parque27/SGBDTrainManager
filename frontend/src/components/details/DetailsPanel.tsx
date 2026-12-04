@@ -1,4 +1,5 @@
 import { Crosshair, Info, X } from 'lucide-react'
+import { Children } from 'react'
 import type { ReactNode } from 'react'
 
 interface DetailsPanelProps {
@@ -25,7 +26,7 @@ export default function DetailsPanel({ title, onClose, children }: DetailsPanelP
         </button>
       </div>
       <div className="min-h-0 space-y-3 overflow-y-auto p-4">
-        {children ?? <p className="text-sm text-app-muted">Selecciona un tren al mapa o cerca’l a El meu tren.</p>}
+        {Children.toArray(children).length ? children : <p className="text-sm text-app-muted">Selecciona un tren o una estació al mapa, o fes servir El meu tren.</p>}
       </div>
     </aside>
   )

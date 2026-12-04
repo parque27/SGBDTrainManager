@@ -16,6 +16,12 @@ import {
   CATALONIA_BOUNDS,
 } from '../../config/map'
 
+import { getTracks, networkRequestError } from '../../api/network'
+import { useTrainResource } from '../../hooks/useTrainResource'
+import type { StationGeoJson } from '../../types/network'
+import { normalizeTrackBounds, TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
+import { addNetworkLayers, emptyTracks, highlightStation, STATIONS, STATION_NAMES, TRACKS, updateStationLayers, updateTrackLayer } from './networkLayers'
+
 setWorkerUrl(mapWorkerUrl)
 
 const MAP_LOAD_TIMEOUT_MS = 20_000
@@ -32,14 +38,28 @@ interface TrainMapProps {
   centerRequest: { trainId: string } | null
   onSelectTrain: (train: TrainIdentity) => void
   onManualPan: () => void
+  tracksVisible: boolean
+  stationsVisible: boolean
+  stations: StationGeoJson
+  selectedStationId: string | null
+  stationCenter: { coordinates: [number, number] } | null
+  onSelectStation: (stationId: string) => void
 }
 
 export default function TrainMap({
   trains, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
+  tracksVisible, stationsVisible, stations, selectedStationId, stationCenter, onSelectStation,
 }: TrainMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const handledCenter = useRef<TrainMapProps['centerRequest']>(null)
+
+  const handledStationCenter = useRef<TrainMapProps['stationCenter']>(null)
+  const [viewport, setViewport] = useState<{ bbox: string | null } | null>(null)
+  const bbox = tracksVisible ? viewport?.bbox ?? null : null
+  const tracks = useTrainResource(getTracks, bbox, bbox, { delay: 400 })
+  const trackData = tracks?.data ?? emptyTracks
+  const showTracks = bbox !== null
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -80,14 +100,60 @@ export default function TrainMap({
     syncCamera()
   }, [lon, lat, following, centerRequest, selectedId])
 
-  const selectAtPoint = useEffectEvent((candidates: TrainIdentity[]) => {
-    // Repeated clicks cycle through markers that overlap at this pixel.
-    if (!candidates.length) return
-    const index = candidates.findIndex(({ train_id }) => train_id === selectedId)
-    onSelectTrain(candidates[(index + 1) % candidates.length])
+  const centerStation = useEffectEvent(() => {
+    const map = mapRef.current
+    if (!map?.getLayer(STATIONS) || !stationCenter || handledStationCenter.current === stationCenter) return
+    handledStationCenter.current = stationCenter
+    map.jumpTo({ center: stationCenter.coordinates, zoom: Math.max(map.getZoom(), 11) })
+  })
+
+  useLayoutEffect(() => {
+    centerStation()
+  }, [stationCenter])
+
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (map?.getLayer(TRACKS)) updateTrackLayer(map, trackData, showTracks)
+  }, [trackData, showTracks])
+
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (map?.getLayer(STATIONS)) updateStationLayers(map, stations, stationsVisible)
+  }, [stations, stationsVisible])
+
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (map?.getLayer(STATIONS)) highlightStation(map, selectedStationId)
+  }, [selectedStationId])
+
+  const selectAtPoint = useEffectEvent((map: Map, point: [number, number]) => {
+    if (!map.getLayer(TRAIN_SOURCE)) return
+    type Candidate = { kind: 'train'; train: TrainIdentity } | { kind: 'station'; stationId: string }
+    const candidates = new globalThis.Map<string, Candidate>()
+    // Train markers are drawn over stations. Repeated clicks cycle through every hit.
+    for (const feature of map.queryRenderedFeatures(point, { layers: [TRAIN_SOURCE, STATIONS, STATION_NAMES] })) {
+      const properties = feature.properties
+      if (feature.layer.id === TRAIN_SOURCE) {
+        const train = trains.features.find(({ properties: current }) => current.train_id === properties.train_id
+          && (current.trip_id ?? null) === (properties.trip_id ?? null))
+        if (train) candidates.set(`train:${train.properties.train_id}`, { kind: 'train', train: train.properties })
+      } else if (typeof properties.station_id === 'string') {
+        candidates.set(`station:${properties.station_id}`, { kind: 'station', stationId: properties.station_id })
+      }
+    }
+    const keys = [...candidates.keys()]
+    if (!keys.length) return
+    const current = keys.indexOf(selectedStationId ? `station:${selectedStationId}` : `train:${selectedId}`)
+    const next = candidates.get(keys[(current + 1) % keys.length])
+    if (next?.kind === 'train') onSelectTrain(next.train)
+    if (next?.kind === 'station') onSelectStation(next.stationId)
   })
   const notifyManualPan = useEffectEvent(() => onManualPan())
   const initialLayers = useEffectEvent((map: Map) => {
+    addNetworkLayers(map)
+    updateTrackLayer(map, trackData, showTracks)
+    updateStationLayers(map, stations, stationsVisible)
+    highlightStation(map, selectedStationId)
     map.addSource(TRAIL_SOURCE, { type: 'geojson', data: trail })
     map.addLayer({
       id: TRAIL_SOURCE,
@@ -125,117 +191,131 @@ export default function TrainMap({
   })
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) {
-      return
+    let dispose: (() => void) | undefined
+    // Defer setup so Strict Mode's first pass never creates a WebGL context.
+    const setup = window.setTimeout(() => { dispose = initialize() }, 0)
+    return () => {
+      window.clearTimeout(setup)
+      dispose?.()
     }
 
-    let map: Map
+    function initialize() {
+      if (!containerRef.current || mapRef.current) {
+        return
+      }
 
-    try {
-      map = new Map({
-        container: containerRef.current,
-        style: MAP_STYLE,
-        center: CATALONIA_CENTER,
-        zoom: INITIAL_ZOOM,
-        minZoom: 5,
-        maxZoom: 18,
-        pitch: 0,
-        bearing: 0,
-        locale: {
-          'Map.Title': 'Mapa',
-          'NavigationControl.ZoomIn': 'Ampliar',
-          'NavigationControl.ZoomOut': 'Reduir',
-          'NavigationControl.ResetBearing': 'Arrossega per girar el mapa o fes clic per orientar-lo al nord',
-          'AttributionControl.ToggleAttribution': 'Mostrar o ocultar l’atribució',
-        },
-      })
-    } catch {
-      const errorTimeout = window.setTimeout(() => {
-        setError('No s’ha pogut inicialitzar el mapa.')
+      let map: Map
+
+      try {
+        map = new Map({
+          container: containerRef.current,
+          style: MAP_STYLE,
+          center: CATALONIA_CENTER,
+          zoom: INITIAL_ZOOM,
+          minZoom: 5,
+          maxZoom: 18,
+          pitch: 0,
+          bearing: 0,
+          locale: {
+            'Map.Title': 'Mapa',
+            'NavigationControl.ZoomIn': 'Ampliar',
+            'NavigationControl.ZoomOut': 'Reduir',
+            'NavigationControl.ResetBearing': 'Arrossega per girar el mapa o fes clic per orientar-lo al nord',
+            'AttributionControl.ToggleAttribution': 'Mostrar o ocultar l’atribució',
+          },
+        })
+      } catch {
+        const errorTimeout = window.setTimeout(() => {
+          setError('No s’ha pogut inicialitzar el mapa.')
+          setLoading(false)
+        }, 0)
+        return () => window.clearTimeout(errorTimeout)
+      }
+
+      mapRef.current = map
+
+      map.addControl(
+        new NavigationControl({
+          showCompass: true,
+        }),
+        'top-right',
+      )
+
+      map.addControl(
+        new ScaleControl({
+          unit: 'metric',
+        }),
+        'bottom-left',
+      )
+
+      let styleLoaded = false
+      const loadTimeout = window.setTimeout(() => {
         setLoading(false)
-      }, 0)
-      return () => window.clearTimeout(errorTimeout)
-    }
+        setError('El mapa ha trigat massa a carregar-se.')
+      }, MAP_LOAD_TIMEOUT_MS)
 
-    mapRef.current = map
-
-    map.addControl(
-      new NavigationControl({
-        showCompass: true,
-      }),
-      'top-right',
-    )
-
-    map.addControl(
-      new ScaleControl({
-        unit: 'metric',
-      }),
-      'bottom-left',
-    )
-
-    let styleLoaded = false
-    const loadTimeout = window.setTimeout(() => {
-      setLoading(false)
-      setError('El mapa ha trigat massa a carregar-se.')
-    }, MAP_LOAD_TIMEOUT_MS)
-
-    map.once('style.load', () => {
-      styleLoaded = true
-      initialLayers(map)
-      syncCamera()
-    })
-
-    map.on('click', TRAIN_SOURCE, (event) => {
-      const candidates = new globalThis.Map<string, TrainIdentity>()
-      for (const feature of event.features ?? []) {
-        const id: unknown = feature.properties.train_id
-        const trip: unknown = feature.properties.trip_id
-        if (typeof id === 'string') candidates.set(id, { train_id: id, trip_id: typeof trip === 'string' ? trip : null })
+      function updateViewport() {
+        const bounds = map.getBounds()
+        const bbox = map.getZoom() < TRACKS_MIN_ZOOM ? null : normalizeTrackBounds(
+          bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
+        )
+        setViewport((previous) => previous?.bbox === bbox ? previous : { bbox })
       }
-      selectAtPoint([...candidates.values()])
-    })
-    map.on('mouseenter', TRAIN_SOURCE, () => { map.getCanvas().style.cursor = 'pointer' })
-    map.on('mouseleave', TRAIN_SOURCE, () => { map.getCanvas().style.cursor = '' })
-    map.on('dragstart', (event) => {
-      if (event.originalEvent) notifyManualPan()
-    })
-    map.on('zoomend', () => syncCamera())
-    const canvasContainer = map.getCanvasContainer()
-    function onKeyDown(event: KeyboardEvent) {
-      if (!event.shiftKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
-        notifyManualPan()
+
+      map.once('style.load', () => {
+        styleLoaded = true
+        initialLayers(map)
+        syncCamera()
+        centerStation()
+        updateViewport()
+      })
+
+      map.on('moveend', updateViewport)
+      map.on('click', ({ point }) => selectAtPoint(map, [point.x, point.y]))
+      for (const layer of [TRAIN_SOURCE, STATIONS, STATION_NAMES]) {
+        map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
+        map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = '' })
       }
-    }
-    canvasContainer.addEventListener('keydown', onKeyDown)
+      map.on('dragstart', (event) => { if (event.originalEvent) notifyManualPan() })
+      map.on('zoomend', () => syncCamera())
+      const canvasContainer = map.getCanvasContainer()
+      function onKeyDown(event: KeyboardEvent) {
+        if (!event.shiftKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+          notifyManualPan()
+        }
+      }
+      canvasContainer.addEventListener('keydown', onKeyDown)
 
-    map.once('load', () => {
-      window.clearTimeout(loadTimeout)
-      setLoading(false)
-      setError(null)
-    })
-
-    map.on('error', (event) => {
-      console.error('MapLibre error:', event.error)
-      if (!styleLoaded) {
+      map.once('load', () => {
         window.clearTimeout(loadTimeout)
         setLoading(false)
-        setError('No s’ha pogut carregar l’estil del mapa.')
+        setError(null)
+      })
+
+      map.on('error', (event) => {
+        console.error('MapLibre error:', event.error)
+        if (!styleLoaded) {
+          window.clearTimeout(loadTimeout)
+          setLoading(false)
+          setError('No s’ha pogut carregar l’estil del mapa.')
+        }
+      })
+
+      const resizeObserver = new ResizeObserver(() => {
+        map.resize()
+      })
+
+      resizeObserver.observe(containerRef.current)
+
+      return () => {
+        window.clearTimeout(loadTimeout)
+        resizeObserver.disconnect()
+        canvasContainer.removeEventListener('keydown', onKeyDown)
+        map.remove()
+        mapRef.current = null
+        handledCenter.current = null
+        handledStationCenter.current = null
       }
-    })
-
-    const resizeObserver = new ResizeObserver(() => {
-      map.resize()
-    })
-
-    resizeObserver.observe(containerRef.current)
-
-    return () => {
-      window.clearTimeout(loadTimeout)
-      resizeObserver.disconnect()
-      canvasContainer.removeEventListener('keydown', onKeyDown)
-      map.remove()
-      mapRef.current = null
-      handledCenter.current = null
     }
   }, [])
 
@@ -273,6 +353,14 @@ export default function TrainMap({
             <AlertTriangle size={20} />
             {error}
           </div>
+        </div>
+      )}
+
+      {tracksVisible && viewport && !error && (
+        <div role="status" className="pointer-events-none absolute bottom-10 left-3 z-10 rounded bg-app-panel/95 px-2 py-1 text-xs text-app-muted empty:hidden">
+          {!bbox ? 'Amplia el mapa per veure les vies.'
+            : tracks?.error ? `Vies · ${networkRequestError(tracks.error)}`
+            : !tracks?.data ? 'Carregant les vies…' : null}
         </div>
       )}
 

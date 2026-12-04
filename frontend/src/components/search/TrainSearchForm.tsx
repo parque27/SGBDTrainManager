@@ -3,12 +3,16 @@ import type { FormEvent } from 'react'
 import { Search } from 'lucide-react'
 import { searchTrains, trainRequestError, trainRetryWait } from '../../api/trains'
 import type { LivePositions, LiveTrain, TrainSearch } from '../../types/live'
+import type { StationSuggestion, StationTab } from '../../types/network'
+import StationAutocomplete from './StationAutocomplete'
 import TrainSearchResults from './TrainSearchResults'
 
 const modes = {
   train_number: 'Número de tren',
   q: 'Destinació',
   trip_id: 'Identificador de viatge',
+  departures: 'Estació de sortida',
+  approaching: 'Pròxima estació',
 }
 type SearchMode = keyof typeof modes
 
@@ -16,6 +20,7 @@ export interface TrainSearchProps {
   positions: LivePositions | null
   cycle: number
   onSelect: (train: LiveTrain) => void
+  onSelectStation: (station: StationSuggestion, tab: StationTab) => void
 }
 
 type SearchState =
@@ -23,7 +28,7 @@ type SearchState =
   | { status: 'error'; message: string }
   | { status: 'ready'; result: TrainSearch; cycle: number }
 
-export default function TrainSearchForm({ positions, cycle, onSelect }: TrainSearchProps) {
+export default function TrainSearchForm({ positions, cycle, onSelect, onSelectStation }: TrainSearchProps) {
   const [mode, setMode] = useState<SearchMode>('train_number')
   const [input, setInput] = useState('')
   const [state, setState] = useState<SearchState>({ status: 'idle' })
@@ -32,10 +37,12 @@ export default function TrainSearchForm({ positions, cycle, onSelect }: TrainSea
 
   useEffect(() => () => active.current?.abort(), [])
 
+  const stationMode = mode === 'departures' || mode === 'approaching' ? mode : null
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const value = input.trim()
-    if (!value) return
+    if (!value || stationMode) return
     active.current?.abort()
     if (retryAt.current > Date.now()) {
       const seconds = Math.ceil((retryAt.current - Date.now()) / 1000)
@@ -74,27 +81,41 @@ export default function TrainSearchForm({ positions, cycle, onSelect }: TrainSea
           <span>Mode de cerca</span>
           <select
             value={mode}
-            onChange={(event) => setMode(event.target.value as SearchMode)}
+            onChange={(event) => {
+              active.current?.abort()
+              setState({ status: 'idle' })
+              setMode(event.target.value as SearchMode)
+            }}
             className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm text-app-text"
           >
             {Object.entries(modes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <input
-          type="search"
-          aria-label={modes[mode]}
-          placeholder={modes[mode]}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={!input.trim()}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-app-border px-3 py-2 text-sm hover:bg-app-surface disabled:opacity-50"
-        >
-          <Search size={16} aria-hidden="true" /> Cerca
-        </button>
+        {stationMode ? (
+          <StationAutocomplete
+            key={stationMode}
+            label={modes[stationMode]}
+            onSelect={(station) => onSelectStation(station, stationMode)}
+          />
+        ) : (
+          <>
+            <input
+              type="search"
+              aria-label={modes[mode]}
+              placeholder={modes[mode]}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-app-border px-3 py-2 text-sm hover:bg-app-surface disabled:opacity-50"
+            >
+              <Search size={16} aria-hidden="true" /> Cerca
+            </button>
+          </>
+        )}
       </form>
       {state.status === 'loading' && <p role="status" className="mt-2 text-xs text-app-muted">Cercant trens…</p>}
       {state.status === 'error' && <p role="alert" className="mt-2 text-xs text-amber-300">{state.message}</p>}

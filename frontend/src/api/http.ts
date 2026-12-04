@@ -38,7 +38,7 @@ function parseRetryAfter(value: string | null) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null
 }
 
-export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal, accept = 'application/json'): Promise<T> {
   const timeout = AbortSignal.timeout(10_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let response: Response
@@ -46,7 +46,7 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
 
   try {
     response = await fetch(apiUrl(path), {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: accept },
       cache: 'no-store',
       signal: requestSignal,
     })
@@ -70,4 +70,10 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   }
 
   return body as T
+}
+
+export function requestRetryWait(error: unknown) {
+  if (error instanceof NetworkError) return 5_000
+  if (!(error instanceof HttpError)) return null
+  return error.retryAfterMs ?? (error.status === 429 ? 60_000 : error.status === 503 ? 5_000 : null)
 }

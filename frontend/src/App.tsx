@@ -1,17 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Info } from 'lucide-react'
 
+import { networkRequestError } from './api/network'
 import Header from './components/layout/Header'
 import Sidebar from './components/layout/Sidebar'
 import TrainMap from './components/map/TrainMap'
 import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
+import StationDetails from './components/details/StationDetails'
 import TrainDetails from './components/details/TrainDetails'
 import StatsPanel from './components/charts/StatsPanel'
 import { toTrainGeoJson } from './components/map/trainGeoJson'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
 import { useRouteCatalog } from './hooks/useRouteCatalog'
+import { useStationCatalog } from './hooks/useStationCatalog'
 import useTrainSelection from './hooks/useTrainSelection'
 import { initialTrainFilters } from './types/filters'
+import { filterStations, matchesStationProvince, stationCoordinates } from './utils/stations'
+import type { StationTab } from './types/network'
 import { filterTrainPositions } from './utils/trainFilters'
 import type { TrainAvailability } from './hooks/useTrainSelection'
 import type { TrainIdentity } from './utils/trainIdentity'
@@ -32,16 +37,38 @@ const availabilityMessages: Record<Exclude<TrainAvailability, 'visible'>, string
   'no-position': 'El tren no té una posició vàlida al mapa en aquest minut.',
 }
 
+interface StationSelection {
+  id: string
+  name: string | null
+  tab: StationTab
+  center: boolean
+  revision: number
+}
+
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [layers, setLayers] = useState({ tracks: false, stations: false })
+  const [stationSelection, setStationSelection] = useState<StationSelection | null>(null)
+  const [manualStationCenter, setManualStationCenter] = useState<{ coordinates: [number, number] } | null>(null)
+  const [catalogRequested, setCatalogRequested] = useState(false)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [filters, setFilters] = useState(initialTrainFilters)
   const { connection, issue, clock, positions, metadata, cycle, trailStarts } = useLiveSimulation()
   const { catalog, retry } = useRouteCatalog()
+  const stations = useStationCatalog(catalogRequested, catalogAttempt)
+  const station = stationSelection ? stations.byId.get(stationSelection.id) : undefined
+  const stationPosition = useMemo(() => stationCoordinates(station?.geometry ?? null), [station])
+  const visibleStations = useMemo(() => filterStations(stations.catalog, filters.province), [stations.catalog, filters.province])
+  const automaticStationCenter = useMemo(() => stationSelection?.center && stationPosition
+    ? { coordinates: stationPosition } : null, [stationSelection, stationPosition])
+  const stationHidden = station && stationPosition
+    && (!layers.stations || !matchesStationProvince(station.properties.province, filters.province))
+  const connected = connection === 'connected'
   const visiblePositions = useMemo(() => filterTrainPositions(positions, filters), [positions, filters])
   const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
   const selected = useTrainSelection({
-    positions, visiblePositions, trains, cycle, trailStarts, connected: connection === 'connected',
+    positions, visiblePositions, trains, cycle, trailStarts, connected,
   })
   const visibleCount = positions ? trains.features.length : null
   let emptyMessage = ''
@@ -60,11 +87,40 @@ export default function App() {
   }[connection]
 
   function openTrain(identity: TrainIdentity, center: boolean) {
-    if (selected.selectTrain(identity, center)) setDetailsOpen(true)
+    if (!selected.selectTrain(identity, center)) return
+    setStationSelection(null)
+    setManualStationCenter(null)
+    setDetailsOpen(true)
+  }
+
+  function openStation(id: string, name: string | null, tab: StationTab, center: boolean) {
+    selected.clearSelection()
+    setManualStationCenter(null)
+    setStationSelection((previous) => ({ id, name, tab, center, revision: (previous?.revision ?? 0) + 1 }))
+    setCatalogRequested(true)
+    setDetailsOpen(true)
+  }
+
+  function toggleLayer(layer: keyof typeof layers, visible: boolean) {
+    if (layer === 'stations' && visible) setCatalogRequested(true)
+    setLayers((previous) => ({ ...previous, [layer]: visible }))
+  }
+
+  function revealStation() {
+    toggleLayer('stations', true)
+    if (station && !matchesStationProvince(station.properties.province, filters.province)) {
+      setFilters((previous) => ({ ...previous, province: null }))
+    }
+  }
+
+  function retryStations() {
+    setCatalogAttempt((previous) => previous + 1)
   }
 
   function closeDetails() {
     setDetailsOpen(false)
+    setStationSelection(null)
+    setManualStationCenter(null)
     selected.clearSelection()
   }
 
@@ -73,7 +129,7 @@ export default function App() {
 
       <Header
         sidebarOpen={sidebarOpen}
-        connected={connection === 'connected'}
+        connected={connected}
         connectionLabel={connectionLabel}
         clock={clock}
         onToggleSidebar={() =>
@@ -85,7 +141,12 @@ export default function App() {
 
         <Sidebar
           open={sidebarOpen}
-          trainSearch={{ positions, cycle, onSelect: (train) => openTrain(train, true) }}
+          trainSearch={{
+            positions, cycle, onSelect: (train) => openTrain(train, true),
+            onSelectStation: (suggestion, tab) => openStation(suggestion.station_id, suggestion.name, tab, true),
+          }}
+          layers={layers}
+          onToggleLayer={toggleLayer}
           filters={filters}
           catalog={catalog}
           onChangeFilters={setFilters}
@@ -111,6 +172,15 @@ export default function App() {
                 }
               }}
               onManualPan={selected.stopFollowing}
+              tracksVisible={layers.tracks}
+              stationsVisible={layers.stations}
+              stations={visibleStations}
+              selectedStationId={stationSelection?.id ?? null}
+              stationCenter={manualStationCenter ?? automaticStationCenter}
+              onSelectStation={(id) => {
+                const feature = stations.byId.get(id)
+                if (feature) openStation(id, feature.properties.name, 'departures', false)
+              }}
             />
 
             <div className="absolute left-4 top-4 z-10 max-w-64 rounded-lg border border-app-border bg-app-panel/95 px-3 py-2 shadow-lg">
@@ -130,6 +200,16 @@ export default function App() {
                 <p className="mt-1 text-xs text-app-muted">
                   {connection === 'loading' ? 'Carregant la simulació…' : 'Actualitzant les posicions…'}
                 </p>
+              )}
+              {layers.stations && !stations.loaded && (
+                <div className="mt-1 text-xs">
+                  <p role="status" className={stations.error ? 'text-amber-300' : 'text-app-muted'}>
+                    {stations.error ? `Estacions · ${networkRequestError(stations.error)}` : 'Carregant les estacions…'}
+                  </p>
+                  {Boolean(stations.error) && !stations.retryAt && (
+                    <button type="button" className="underline" onClick={retryStations}>Reintentar la càrrega d’estacions</button>
+                  )}
+                </div>
               )}
               {emptyMessage && (
                 <p className="mt-1 text-xs text-app-muted">{emptyMessage}</p>
@@ -151,9 +231,36 @@ export default function App() {
 
             {detailsOpen && (
               <DetailsPanel
-                title={selected.selection ? 'Fitxa del tren' : 'Informació'}
+                title={stationSelection ? 'Fitxa de l’estació' : selected.selection ? 'Fitxa del tren' : 'Informació'}
                 onClose={closeDetails}
               >
+                {stationSelection && (station ? (
+                  <StationDetails
+                    key={stationSelection.revision}
+                    station={station.properties}
+                    coordinates={stationPosition}
+                    initialTab={stationSelection.tab}
+                    hidden={Boolean(stationHidden)}
+                    connected={connected}
+                    minute={clock?.simulated_at ?? null}
+                    cycle={cycle}
+                    positions={positions}
+                    onCenter={() => { if (stationPosition) setManualStationCenter({ coordinates: stationPosition }) }}
+                    onReveal={revealStation}
+                    onSelectTrain={(train) => openTrain(train, true)}
+                  />
+                ) : (
+                  <>
+                    <p className="font-semibold">{stationSelection.name ?? stationSelection.id}</p>
+                    <p role="status" className="text-sm text-app-muted">
+                      {stations.loaded ? 'No s’ha trobat l’estació al catàleg.'
+                        : stations.error ? networkRequestError(stations.error) : 'Carregant el catàleg d’estacions…'}
+                    </p>
+                    {Boolean(stations.error) && !stations.retryAt && (
+                      <button type="button" className="text-sm underline" onClick={retryStations}>Reintentar la càrrega d’estacions</button>
+                    )}
+                  </>
+                ))}
                 {selected.selection && (
                   <>
                     {selected.train
