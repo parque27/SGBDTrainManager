@@ -23,6 +23,7 @@ from typing import Any, Literal
 from fastapi.encoders import jsonable_encoder
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import MaxConnectionsError
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
@@ -84,8 +85,16 @@ def trip_breaker(exc: Exception) -> None:
 
 
 def redis_is_down(exc: Exception) -> bool:
-    """Only a connection error or a timeout means Redis is unreachable. A ResponseError (a command Redis rejected,
-    e.g. a search offset too large) is a problem of that one request: it must not cut Redis off for everybody."""
+    """True only when Redis cannot be used by anybody right now, so skipping it for a few seconds helps:
+    connection refused/lost, timeout, still loading its data (BusyLoadingError), wrong credentials.
+
+    Everything else is a problem of that one request and must not cut Redis off for everybody:
+    a command Redis rejected (ResponseError and its subclasses: bad argument, search offset too large,
+    OutOfMemoryError on a write, NoPermissionError), a client-side DataError, an InvalidResponse, and
+    MaxConnectionsError (our own pool is full under load: Redis itself is fine). Checked against every
+    class of redis.exceptions in tests/test_cache.py."""
+    if isinstance(exc, MaxConnectionsError):
+        return False
     return isinstance(exc, (RedisConnectionError, RedisTimeoutError))
 
 
@@ -129,19 +138,29 @@ async def _cached(
             if cached is not None:
                 return decode(cached), "cache"
             if await redis.set(lock, token, nx=True, px=LOCK_MS):
-                try:
-                    value, text = encode(await loader())
-                    await redis.set(key, text, ex=ttl or _default_ttl)
-                    return value, "database"
-                finally:
-                    # DELEX … IFEQ (Redis 8.4): delete the lock only if it is still ours (it may have expired and
-                    # been taken by another request if the query took more than LOCK_MS)
-                    await redis.execute_command("DELEX", lock, "IFEQ", token)
+                value, text = encode(await loader())
+                # From here the answer is ready: a Redis error while storing it or releasing the lock (e.g.
+                # OutOfMemoryError on the write) must not run the SQL a second time.
+                await _store_and_release(redis, key, text, ttl, lock, token)
+                return value, "database"
             await asyncio.sleep(LOCK_WAIT_S)  # someone else is filling it
         log.warning("Waited too long for the cache lock of %s: querying PostgreSQL", key)
     except RedisError as exc:
         note_redis_error(exc)
     return await from_database()
+
+
+async def _store_and_release(redis: Redis, key: str, text: str, ttl: int | None, lock: str, token: str) -> None:
+    try:
+        await redis.set(key, text, ex=ttl or _default_ttl)
+    except RedisError as exc:
+        note_redis_error(exc)
+    try:
+        # DELEX … IFEQ (Redis 8.4): delete the lock only if it is still ours (it may have expired and been taken
+        # by another request if the query took more than LOCK_MS). If this fails the lock expires alone (LOCK_MS).
+        await redis.execute_command("DELEX", lock, "IFEQ", token)
+    except RedisError as exc:
+        note_redis_error(exc)
 
 
 def _encode_json(raw: Any) -> tuple[Any, str]:

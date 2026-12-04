@@ -65,3 +65,59 @@ def test_rate_limit_rejected_command_does_not_open_the_breaker(client, monkeypat
     monkeypatch.setattr(cache, "get_redis", lambda: Rejecting())
     assert client.portal.call(ratelimit.allow, "test-rejected", 1)
     assert not cache.breaker_open()
+
+
+import pytest
+import redis.exceptions as redis_exc
+
+LIVE_REQUEST_ERRORS = [redis_exc.ResponseError, redis_exc.DataError, redis_exc.InvalidResponse,
+                       redis_exc.MaxConnectionsError, redis_exc.NoPermissionError, redis_exc.ModuleError]
+
+
+@pytest.mark.parametrize("error", LIVE_REQUEST_ERRORS, ids=lambda c: c.__name__)
+def test_live_request_errors_fail_only_that_request(client, monkeypatch, error):
+    from app.live import trains
+    from tests.test_cache import make_error
+
+    if client.get("/clock").status_code == 503:
+        pytest.skip("replay not running")
+
+    async def failing(*args, **kwargs):
+        raise make_error(error)
+
+    monkeypatch.setattr(trains, "search", failing)
+    assert client.get("/trains/search").status_code == 503
+    assert not cache.breaker_open()
+    assert client.get("/clock").status_code == 200  # everybody else keeps working
+
+
+@pytest.mark.parametrize("error", [redis_exc.ConnectionError, redis_exc.TimeoutError, redis_exc.BusyLoadingError],
+                         ids=lambda c: c.__name__)
+def test_live_unavailable_errors_open_the_breaker(client, monkeypatch, error):
+    from app.live import trains
+    from tests.test_cache import make_error
+
+    if client.get("/clock").status_code == 503:
+        pytest.skip("replay not running")
+
+    async def failing(*args, **kwargs):
+        raise make_error(error)
+
+    monkeypatch.setattr(trains, "search", failing)
+    r = client.get("/trains/search")
+    assert r.status_code == 503 and "not available" in r.json()["detail"]
+    assert cache.breaker_open()
+
+
+@pytest.mark.parametrize("error", [redis_exc.ResponseError, redis_exc.OutOfMemoryError, redis_exc.MaxConnectionsError],
+                         ids=lambda c: c.__name__)
+def test_rate_limit_request_errors_do_not_open_the_breaker(client, monkeypatch, error):
+    from tests.test_cache import make_error
+
+    class Failing:
+        async def execute_command(self, *args):
+            raise make_error(error)
+
+    monkeypatch.setattr(cache, "get_redis", lambda: Failing())
+    assert client.portal.call(ratelimit.allow, "test-errors", 1)
+    assert not cache.breaker_open()

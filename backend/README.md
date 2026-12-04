@@ -82,8 +82,9 @@ invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
 
 ## Robustness
 
-- **Circuit breaker** (`cache.py`): after a Redis connection error or timeout the server skips Redis for 5 s (a command
-  Redis rejects, `ResponseError`, only fails that request). Cached endpoints go straight
+- **Circuit breaker** (`cache.py`): only when Redis is unusable for everybody (connection lost, timeout, still
+  loading, wrong credentials) the server skips it for 5 s. Any other Redis error (a rejected command, out of memory on
+  a write, a full local pool…) fails only that request. Every class of `redis.exceptions` is checked in the tests. Cached endpoints go straight
   to PostgreSQL and live endpoints answer 503 at once, instead of a 2 s timeout per request.
 - **Anti-stampede lock**: on a cache miss only one request runs the SQL (`SET lock:{key} NX PX 5000`); the others
   wait for the cache. The lock is released with `DELEX … IFEQ token` (Redis 8.4), so a slow query never deletes

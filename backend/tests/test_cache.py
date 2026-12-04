@@ -8,21 +8,29 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from app import cache
 
 
+def make_error(cls: type[Exception]) -> Exception:
+    """An instance of any redis exception class (AskError & co. parse their message in __init__)."""
+    exc = Exception.__new__(cls)
+    exc.args = ("test",)
+    return exc
+
+
 class FakeRedis:
-    def __init__(self, fail: bool = False, error: type[Exception] = RedisConnectionError):
+    def __init__(self, fail: bool = False, error: type[Exception] = RedisConnectionError, fail_on: set | None = None):
         self.store: dict[str, str] = {}
         self.ttls: dict[str, int] = {}
         self.fail = fail
         self.error = error
+        self.fail_on = fail_on or set()  # only these operations fail: "write" (cache SET), "delex"
 
     async def get(self, key):
         if self.fail:
-            raise self.error("down")
+            raise make_error(self.error)
         return self.store.get(key)
 
     async def set(self, key, value, ex=None, nx=False, px=None):
-        if self.fail:
-            raise self.error("down")
+        if self.fail or ("write" in self.fail_on and not nx):
+            raise make_error(self.error)
         if nx and key in self.store:
             return None
         self.store[key] = value
@@ -30,8 +38,8 @@ class FakeRedis:
         return True
 
     async def execute_command(self, *args):
-        if self.fail:
-            raise self.error("down")
+        if self.fail or "delex" in self.fail_on:
+            raise make_error(self.error)
         if args[0] == "DELEX" and args[2] == "IFEQ":  # DELEX key IFEQ value
             if self.store.get(args[1]) == args[3]:
                 del self.store[args[1]]
@@ -186,3 +194,62 @@ def test_timeout_opens_the_breaker(fake):
     loader, _ = counting_loader({"a": 1})
     asyncio.run(cache.get_or_set("k", loader))
     assert cache.breaker_open()
+
+
+# --- which Redis errors open the circuit breaker ------------------------------------------------------------
+
+import inspect
+
+import pytest
+import redis.exceptions as redis_exc
+
+# The only errors that mean "Redis cannot be used by anybody right now"
+DOWN = {"ConnectionError", "TimeoutError", "AuthenticationError", "AuthorizationError", "BusyLoadingError",
+        "ExternalAuthProviderError"}
+ALL_REDIS_ERRORS = sorted(
+    (cls for _, cls in inspect.getmembers(redis_exc, inspect.isclass) if issubclass(cls, redis_exc.RedisError)),
+    key=lambda c: c.__name__,
+)
+
+
+@pytest.mark.parametrize("cls", ALL_REDIS_ERRORS, ids=lambda c: c.__name__)
+def test_every_redis_error_is_classified(cls):
+    """Every class in redis.exceptions (also future ones): only real unavailability opens the breaker.
+    A new class is "down" only if it is a ConnectionError/TimeoutError other than MaxConnectionsError."""
+    expected = cls.__name__ in DOWN or (
+        issubclass(cls, (redis_exc.ConnectionError, redis_exc.TimeoutError))
+        and not issubclass(cls, redis_exc.MaxConnectionsError)
+    )
+    assert cache.redis_is_down(make_error(cls)) is expected
+
+
+REQUEST_ERRORS = [redis_exc.ResponseError, redis_exc.OutOfMemoryError, redis_exc.NoPermissionError,
+                  redis_exc.DataError, redis_exc.InvalidResponse, redis_exc.MaxConnectionsError,
+                  redis_exc.ModuleError, redis_exc.ReadOnlyError]
+DOWN_ERRORS = [redis_exc.ConnectionError, redis_exc.TimeoutError, redis_exc.BusyLoadingError,
+               redis_exc.AuthenticationError]
+
+
+@pytest.mark.parametrize("error", REQUEST_ERRORS, ids=lambda c: c.__name__)
+def test_request_errors_fall_back_without_opening_the_breaker(fake, error):
+    fake(fail=True, error=error)
+    loader, calls = counting_loader({"a": 1})
+    assert asyncio.run(cache.get_or_set("k", loader)) == ({"a": 1}, "database")
+    assert calls["n"] == 1 and not cache.breaker_open()
+
+
+@pytest.mark.parametrize("error", DOWN_ERRORS, ids=lambda c: c.__name__)
+def test_unavailable_errors_open_the_breaker(fake, error):
+    fake(fail=True, error=error)
+    loader, calls = counting_loader({"a": 1})
+    assert asyncio.run(cache.get_or_set("k", loader)) == ({"a": 1}, "database")
+    assert calls["n"] == 1 and cache.breaker_open()
+
+
+@pytest.mark.parametrize("fail_on", [{"write"}, {"delex"}, {"write", "delex"}])
+def test_redis_error_after_the_query_does_not_repeat_it(fake, fail_on):
+    """e.g. OutOfMemoryError when storing the answer: return it, run the SQL once, keep the breaker closed."""
+    fake(error=redis_exc.OutOfMemoryError, fail_on=fail_on)
+    loader, calls = counting_loader({"a": 1})
+    assert asyncio.run(cache.get_or_set("k", loader)) == ({"a": 1}, "database")
+    assert calls["n"] == 1 and not cache.breaker_open()
