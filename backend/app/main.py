@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import cache, db, errors
 from app.config import get_settings
+from app.ratelimit import RateLimitMiddleware
 from app.routers import (
     clock, departures, events, health, history, live, meta, routes, stations, stats, tracks, trains, trips,
 )
@@ -71,6 +72,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Last added = outermost: CORS wraps the rate limit, so a 429 still carries the CORS headers.
+app.add_middleware(RateLimitMiddleware, per_minute=get_settings().rate_limit_per_minute)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,

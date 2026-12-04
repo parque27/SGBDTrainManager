@@ -80,16 +80,35 @@ invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
 
 `bbox` is always `min_lon,min_lat,max_lon,max_lat` (e.g. `2.10,41.30,2.25,41.45`); a malformed one is 422.
 
+## Robustness
+
+- **Circuit breaker** (`cache.py`): after a Redis error the server skips Redis for 5 s. Cached endpoints go straight
+  to PostgreSQL and live endpoints answer 503 at once, instead of a 2 s timeout per request.
+- **Anti-stampede lock**: on a cache miss only one request runs the SQL (`SET lock:{key} NX PX 5000`); the others
+  wait for the cache. The lock is released with `DELEX … IFEQ token` (Redis 8.4), so a slow query never deletes
+  somebody else's lock.
+- **Rate limit** (`ratelimit.py`): `RATE_LIMIT_PER_MINUTE` requests per IP and minute (default 600, 0 = off) with one
+  `INCREX` (Redis 8.8). 429 + `Retry-After` when exceeded; never blocks when Redis is down.
+- **Errors**: PostgreSQL down or still loading, schema out of date, Redis down, replay stopped → 503 with what to
+  do. Bad parameters → 422. Unknown ids → 404.
+
+Measurements (cache MISS vs HIT, live endpoints, `EXPLAIN ANALYZE`): [docs/performance.md](docs/performance.md),
+regenerated with `docker compose exec backend python -m scripts.measure`.
+
 ## Tests
 
 ```bash
 docker compose exec backend pytest
 ```
 
+CI (`.github/workflows/backend.yml`) runs the unit tests on every PR and the whole suite against `docker compose`
+with the real data (PostgreSQL loads `data/` through `db/init`, the replay publishes, then `pytest`).
+
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
 - `tests/test_history.py`: time travel, trips, departures (live and history) and reliability.
 - `tests/test_events.py`: incidents (counts match data/README), alerts rules, trail, charts, counters.
+- `tests/test_hardening.py`: rate limit and circuit breaker against the real Redis.
 - `tests/test_live.py`: live endpoints against the running replay (skipped if it is stopped), plus fakes for the
   503 cases, the clock validation (never writes the shared `sim:control`) and the SSE stream.
 

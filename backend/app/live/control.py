@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import HTTPException
 
-from app.cache import get_redis
+from app.live.client import live_redis as get_redis
 from app.timeutil import DATA_START, LAST_MINUTE, as_dt, iso
 
 CONTROL_KEY = "sim:control"

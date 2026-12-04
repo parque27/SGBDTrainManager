@@ -19,11 +19,24 @@ class FakeRedis:
             raise RedisConnectionError("down")
         return self.store.get(key)
 
-    async def set(self, key, value, ex=None):
+    async def set(self, key, value, ex=None, nx=False, px=None):
         if self.fail:
             raise RedisConnectionError("down")
+        if nx and key in self.store:
+            return None
         self.store[key] = value
-        self.ttls[key] = ex
+        self.ttls[key] = ex if ex is not None else px
+        return True
+
+    async def execute_command(self, *args):
+        if self.fail:
+            raise RedisConnectionError("down")
+        if args[0] == "DELEX" and args[2] == "IFEQ":  # DELEX key IFEQ value
+            if self.store.get(args[1]) == args[3]:
+                del self.store[args[1]]
+                return 1
+            return 0
+        raise NotImplementedError(args)
 
 
 @pytest.fixture
@@ -110,3 +123,45 @@ def test_text_cache_redis_down_falls_back_to_loader(fake):
     loader, calls = counting_loader("{}")
     assert asyncio.run(cache.get_or_set_text("t", loader)) == ("{}", "database")
     assert calls["n"] == 1
+
+
+def test_lock_is_released_and_cache_filled(fake):
+    redis = fake()
+    loader, _ = counting_loader({"a": 1})
+    asyncio.run(cache.get_or_set("k", loader))
+    assert "lock:k" not in redis.store and "k" in redis.store
+
+
+def test_concurrent_misses_run_the_loader_once(fake):
+    """20 requests at once on an empty cache: one query, 19 answers from the cache (recipe 11)."""
+    fake()
+    calls = {"n": 0}
+
+    async def slow_loader():
+        calls["n"] += 1
+        await asyncio.sleep(0.2)
+        return {"a": 1}
+
+    async def burst():
+        return await asyncio.gather(*(cache.get_or_set("k", slow_loader) for _ in range(20)))
+
+    results = asyncio.run(burst())
+    assert calls["n"] == 1
+    assert all(value == {"a": 1} for value, _ in results)
+    assert sorted(source for _, source in results).count("database") == 1
+
+
+def test_breaker_skips_redis_after_a_failure(fake):
+    redis = fake(fail=True)
+    loader, calls = counting_loader({"a": 1})
+    asyncio.run(cache.get_or_set("k", loader))
+    assert cache.breaker_open()
+
+    redis.fail = False  # Redis is back, but the breaker is still open: no Redis call, straight to the loader
+    value, source = asyncio.run(cache.get_or_set("k", loader))
+    assert (value, source) == ({"a": 1}, "database") and "k" not in redis.store
+    assert calls["n"] == 2
+
+    cache.reset_breaker()
+    asyncio.run(cache.get_or_set("k", loader))
+    assert "k" in redis.store

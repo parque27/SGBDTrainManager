@@ -78,6 +78,7 @@ services:
       - DATA_SOURCE=${DATA_SOURCE:-sim}
       # Header X-Admin-Token for POST /clock (pause / speed / seek). Empty = clock controls disabled.
       - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - RATE_LIMIT_PER_MINUTE=${RATE_LIMIT_PER_MINUTE:-600}
       - WATCHFILES_FORCE_POLLING=true
     # Development: the code is mounted and uvicorn reloads on every change.
     volumes:

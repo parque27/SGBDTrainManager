@@ -5,7 +5,7 @@ import re
 from redis.commands.search.query import Query
 from redis.exceptions import ResponseError
 
-from app.cache import get_redis
+from app.live.client import live_redis as get_redis
 from app.live.search import missing_index, tag
 
 FLOAT_FIELDS = ("lat", "lon", "speed_kmh")

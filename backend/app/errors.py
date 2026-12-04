@@ -9,6 +9,8 @@ from psycopg.errors import UndefinedColumn, UndefinedFunction, UndefinedTable
 from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
+from app.cache import trip_breaker
+
 log = logging.getLogger(__name__)
 
 SCHEMA_HINT = (
@@ -48,7 +50,7 @@ def register(app: FastAPI) -> None:
     @app.exception_handler(RedisError)
     async def redis_unavailable(_: Request, exc: RedisError) -> JSONResponse:
         """Only live reads get here: the query cache falls back to PostgreSQL by itself."""
-        log.warning("Redis unavailable: %s", exc)
+        trip_breaker(exc)
         return _unavailable("Redis is not available: live data cannot be read right now.")
 
     @app.exception_handler(LiveUnavailable)

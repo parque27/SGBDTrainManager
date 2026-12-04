@@ -9,6 +9,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def closed_breaker():
+    """A test that fakes a Redis failure opens the circuit breaker: close it again so the next test sees Redis."""
+    from app import cache
+
+    cache.reset_breaker()
+    yield
+    cache.reset_breaker()
+
+
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app) as c:  # runs the lifespan: opens the pool and the Redis client

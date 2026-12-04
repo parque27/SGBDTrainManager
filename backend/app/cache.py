@@ -1,15 +1,22 @@
-"""Redis cache with the cache-aside pattern.
+"""Redis cache with the cache-aside pattern, an anti-stampede lock and a circuit breaker.
 
 Read path for every cached endpoint:
     1. look the key up in Redis      -> hit: return it
-    2. miss: run the loader (PostgreSQL), store the result in Redis with a TTL, return it
+    2. miss: take a short lock so only one request runs the loader (PostgreSQL); the others wait for the cache
+    3. store the result in Redis with a TTL and return it
 
 PostgreSQL is the source of truth. Redis only keeps copies that may expire or be flushed,
 so if Redis is empty or down the loader is used and the API keeps working (just slower).
+
+Circuit breaker: after a Redis error the server skips Redis for `BREAKER_SECONDS`, so a stopped Redis costs one
+timeout, not one per request. Live endpoints answer 503 at once while it is open.
 """
 
+import asyncio
 import json
 import logging
+import secrets
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
@@ -23,8 +30,14 @@ log = logging.getLogger(__name__)
 
 CacheSource = Literal["cache", "database"]
 
+BREAKER_SECONDS = 5.0
+LOCK_MS = 5000  # the lock expires alone if the process dies holding it
+LOCK_WAIT_S = 0.05
+LOCK_TRIES = 100  # at most ~5 s waiting for another request to fill the cache
+
 _redis: Redis | None = None
 _default_ttl: int = 300
+_open_until: float = 0.0
 
 
 async def open_redis(settings: Settings) -> None:
@@ -54,31 +67,82 @@ def get_redis() -> Redis:
     return _redis
 
 
+# --- circuit breaker -------------------------------------------------------------------------------------------
+
+
+def breaker_open() -> bool:
+    return time.monotonic() < _open_until
+
+
+def trip_breaker(exc: Exception) -> None:
+    global _open_until
+    if not breaker_open():
+        log.warning("Redis failed (%s): skipping Redis for %.0f s", exc, BREAKER_SECONDS)
+    _open_until = time.monotonic() + BREAKER_SECONDS
+
+
+def reset_breaker() -> None:
+    global _open_until
+    _open_until = 0.0
+
+
+# --- cache-aside -----------------------------------------------------------------------------------------------
+
+
+async def _cached(
+    key: str,
+    loader: Callable[[], Awaitable[Any]],
+    ttl: int | None,
+    encode: Callable[[Any], tuple[Any, str]],
+    decode: Callable[[str], Any],
+) -> tuple[Any, CacheSource]:
+    """Shared path. `encode(raw)` -> (value to return, text to store); `decode(text)` -> value."""
+
+    async def from_database() -> tuple[Any, CacheSource]:
+        value, _ = encode(await loader())
+        return value, "database"
+
+    if breaker_open():
+        return await from_database()
+
+    redis = get_redis()
+    lock, token = f"lock:{key}", secrets.token_hex(8)
+    try:
+        for _ in range(LOCK_TRIES):
+            cached = await redis.get(key)
+            if cached is not None:
+                return decode(cached), "cache"
+            if await redis.set(lock, token, nx=True, px=LOCK_MS):
+                try:
+                    value, text = encode(await loader())
+                    await redis.set(key, text, ex=ttl or _default_ttl)
+                    return value, "database"
+                finally:
+                    # DELEX … IFEQ (Redis 8.4): delete the lock only if it is still ours (it may have expired and
+                    # been taken by another request if the query took more than LOCK_MS)
+                    await redis.execute_command("DELEX", lock, "IFEQ", token)
+            await asyncio.sleep(LOCK_WAIT_S)  # someone else is filling it
+        log.warning("Waited too long for the cache lock of %s: querying PostgreSQL", key)
+    except RedisError as exc:
+        trip_breaker(exc)
+    return await from_database()
+
+
+def _encode_json(raw: Any) -> tuple[Any, str]:
+    # Encode once, the same way FastAPI does, and return that same value: otherwise a MISS returns
+    # datetime/Decimal objects (FastAPI writes "2026-11-05T07:00:00+00:00", numbers) while a HIT returns
+    # whatever json.dumps stored, and the two responses differ.
+    value = jsonable_encoder(raw)
+    return value, json.dumps(value)
+
+
 async def get_or_set(
     key: str,
     loader: Callable[[], Awaitable[Any]],
     ttl: int | None = None,
 ) -> tuple[Any, CacheSource]:
     """Return (value, source). `loader` must return something JSON-serialisable."""
-    redis = get_redis()
-    try:
-        cached = await redis.get(key)
-        if cached is not None:
-            return json.loads(cached), "cache"
-    except RedisError as exc:
-        log.warning("Redis read failed for %s, falling back to PostgreSQL: %s", key, exc)
-
-    # Encode once, the same way FastAPI does, and return that same value: otherwise a MISS returns
-    # datetime/Decimal objects (FastAPI writes "2026-11-05T07:00:00+00:00", numbers) while a HIT returns
-    # whatever json.dumps stored, and the two responses differ.
-    value = jsonable_encoder(await loader())
-
-    try:
-        await redis.set(key, json.dumps(value), ex=ttl or _default_ttl)
-    except RedisError as exc:
-        log.warning("Redis write failed for %s: %s", key, exc)
-
-    return value, "database"
+    return await _cached(key, loader, ttl, _encode_json, json.loads)
 
 
 async def get_or_set_text(
@@ -88,22 +152,7 @@ async def get_or_set_text(
 ) -> tuple[str, CacheSource]:
     """Like get_or_set for a text that is already JSON (big GeoJSON built by PostGIS): stored and returned
     as is, without parsing it into Python objects and encoding it again."""
-    redis = get_redis()
-    try:
-        cached = await redis.get(key)
-        if cached is not None:
-            return cached, "cache"
-    except RedisError as exc:
-        log.warning("Redis read failed for %s, falling back to PostgreSQL: %s", key, exc)
-
-    value = await loader()
-
-    try:
-        await redis.set(key, value, ex=ttl or _default_ttl)
-    except RedisError as exc:
-        log.warning("Redis write failed for %s: %s", key, exc)
-
-    return value, "database"
+    return await _cached(key, loader, ttl, lambda text: (text, text), lambda text: text)
 
 
 async def invalidate(*keys: str) -> None:

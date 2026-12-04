@@ -5,7 +5,7 @@ Read with `r.json().get()` only: once `r.json()` is used, redis-py parses every 
 
 import logging
 
-from app.cache import get_redis
+from app.live.client import live_redis as get_redis
 from app.errors import LiveUnavailable
 from app.geo import BBox
 
