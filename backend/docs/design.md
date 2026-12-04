@@ -95,6 +95,10 @@ Prefixes say where the answer comes from: `/live/...` = the shared clock (Redis)
 | `GET /trains/delayed?limit=` | `ZRANGE trains:by_delay … REV` | |
 | `GET /trains/search?q=&service=&province=&line=&next_station=&train_number=&trip_id=` | `FT.SEARCH idx:trains` | `q` searches `headsign` (TEXT); the rest are TAG filters. Also "trains approaching a station" (`next_station`). FGC trains have no number: search them by `trip_id` |
 | `GET /incidents/active` | `JSON.GET sim:incidents` | Official incidents active in the current minute (written in the same MULTI/EXEC as the snapshot) |
+| `GET /incidents/detected` | `XREVRANGE events:trains` | Trips over 15 min late, today (Barcelona day) up to `simulated_at` |
+| `GET /trains/{train_id}/trail` | `EXISTS train:{id}` + `LRANGE trail:{id}` (one MULTI) | 404 if the train is not running |
+| `GET /stats/delay?service=&operator=&line=` | `TS.MRANGE … GROUPBY metric REDUCE avg/max` | Recipe 17. Up to `simulated_at` |
+| `GET /stats/lines`, `GET /stats/today` | `FT.AGGREGATE idx:trains`, `PFCOUNT hll:trains:{day}` + counts in one MULTI | |
 | `GET /stats/lines/{op}/{line}/delay?service=` | `TS.RANGE ts:delay:line:…` + `ts:delay_max:…` (`TS.MRANGE … FILTER service=…` for a service) | Average and max. Always **up to `simulated_at`**, never `+` (see §8, second lap). Only the minutes already replayed; full days come from PostgreSQL |
 
 When several live keys are read for one answer: `pipeline(transaction=True)` so they all belong to the same minute.
@@ -120,7 +124,7 @@ raw text through is not possible.
 | `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays`; with `at` (time travel) the delays come from `trip_delays` | 1 h (timetable) |
 | `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | `public.train_reliability(train_number, days, ref_date)` (PR #8, #12), days 1–4; default `ref_date` = day before the simulated today | 1 h |
 | `GET /incidents?from=&to=&route_id=` | `public.incidents` | 1 h |
-| `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12) | 1 h |
+| `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12), all 494 cached in one key and filtered in Python: in force = in the feed at `at` and inside its own period; without FGC `OBSERVATIONS_*` notes and RENFE `live = false` unless asked | 1 h |
 
 The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `volatile-lru`), not freshness.
 

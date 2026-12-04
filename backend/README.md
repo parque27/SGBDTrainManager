@@ -65,6 +65,15 @@ Full contract (parameters, response models, errors) at http://localhost:8080/doc
 | `GET /trips/{trip_id}/delays` | PostgreSQL + cache | Delay reported each minute (chart). |
 | `GET /stations/{station_id}/departures?at=` | PostgreSQL + cache + Redis | Departures board. Live: simulated clock + `live:delays`; with `at`: time travel. |
 | `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | PostgreSQL + cache | % of trips over 5 min late (`train_reliability()`). |
+| `GET /trains/{train_id}/trail` | Redis (`trail:{id}`) | Last 30 positions of a train, oldest first. |
+| `GET /incidents/active?type=` | Redis (`sim:incidents`) | Official incidents active in the simulated minute. |
+| `GET /incidents/detected?limit=` | Redis (`events:trains`) | Trips that went over 15 min late today, newest first. |
+| `GET /incidents?from=&to=&type=&route_id=&operator=` | PostgreSQL + cache | Incidents overlapping a window, with their `evidence`. |
+| `GET /alerts?at=&operator=&route_id=&station_id=&include_notes=&include_not_live=` | PostgreSQL + cache | Alerts in force at a minute (default: simulated now) with their targets. |
+| `GET /stats/delay?service=&operator=&line=&bucket_min=` | Redis TimeSeries | Average and max delay of the simulated day, up to the simulated now. |
+| `GET /stats/lines/{operator}/{line}/delay` | Redis TimeSeries | The same for one line. |
+| `GET /stats/lines` | Redis (`FT.AGGREGATE`) | Delay of each line in the current minute, worst first. |
+| `GET /stats/today` | Redis (HyperLogLog, …) | Trains now, over 15 min now, distinct trains today, active incidents. |
 
 Live endpoints answer **503** when the replay is not running (no `sim:snapshot`): the API never shows a frozen or
 invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
@@ -80,6 +89,7 @@ docker compose exec backend pytest
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
 - `tests/test_history.py`: time travel, trips, departures (live and history) and reliability.
+- `tests/test_events.py`: incidents (counts match data/README), alerts rules, trail, charts, counters.
 - `tests/test_live.py`: live endpoints against the running replay (skipped if it is stopped), plus fakes for the
   503 cases, the clock validation (never writes the shared `sim:control`) and the SSE stream.
 

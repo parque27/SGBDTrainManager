@@ -14,7 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import cache, db, errors
 from app.config import get_settings
-from app.routers import clock, departures, health, history, live, meta, routes, stations, tracks, trains, trips
+from app.routers import (
+    clock, departures, events, health, history, live, meta, routes, stations, stats, tracks, trains, trips,
+)
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -32,6 +34,8 @@ TAGS = [
      "503 if the replay is not running"},
     {"name": "history", "description": "Time travel and trips: any minute of the recorded days, departures, "
      "reliability (PostgreSQL + cache)"},
+    {"name": "events", "description": "Incidents (official and detected) and service alerts"},
+    {"name": "stats", "description": "Delay charts and counters of the simulated day (Redis TimeSeries, HyperLogLog)"},
     {"name": "network", "description": "Lines, stations, line shapes and rail tracks (PostgreSQL + cache)"},
     {"name": "meta", "description": "Data window and credits"},
     {"name": "health", "description": "Are PostgreSQL and Redis answering?"},
@@ -88,3 +92,5 @@ app.include_router(trains.router)
 app.include_router(history.router)
 app.include_router(trips.router)
 app.include_router(departures.router)
+app.include_router(events.router)
+app.include_router(stats.router)
