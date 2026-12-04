@@ -1,4 +1,5 @@
 import { getJson, HttpError, NetworkError } from './http'
+import type { Reliability, ReliabilityQuery } from '../types/history'
 import type { LiveTrainDetail, TrainSearch, Trail } from '../types/live'
 
 interface TrainSearchParams {
@@ -24,6 +25,11 @@ export function getTrain(trainId: string, signal?: AbortSignal) {
 
 export function getTrainTrail(trainId: string, signal?: AbortSignal) {
   return getJson<Trail>(`/trains/${encodeURIComponent(trainId)}/trail`, signal)
+}
+
+export function getTrainReliability({ trainNumber, days, refDate }: ReliabilityQuery, signal?: AbortSignal) {
+  const query = new URLSearchParams({ days: String(days), ref_date: refDate })
+  return getJson<Reliability>(`/trains/by-number/${encodeURIComponent(trainNumber)}/reliability?${query}`, signal)
 }
 
 export function trainRequestError(error: unknown) {

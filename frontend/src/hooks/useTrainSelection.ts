@@ -6,10 +6,12 @@ import type { TrainGeoJson } from '../components/map/trainGeoJson'
 import type { LivePositions } from '../types/live'
 import { matchesTrain, sameTrainMinute } from '../utils/trainIdentity'
 import type { TrainIdentity } from '../utils/trainIdentity'
+import { reliabilityTrainNumber } from '../utils/trainReliability'
 import { useTrainResource } from './useTrainResource'
 
 interface Selection extends TrainIdentity {
   cycle: number
+  commercialNumber: string | null
 }
 
 interface TrainSelectionContext {
@@ -51,9 +53,15 @@ export default function useTrainSelection({
   else if (!coordinates) availability = 'no-position'
   else availability = 'visible'
 
-  // Keep the known journey even if the selection initially only had a train ID.
-  if (selection && selection.trip_id == null && snapshotTrain?.trip_id != null) {
-    setSelection({ ...selection, trip_id: snapshotTrain.trip_id })
+  const commercialNumber = snapshotTrain
+    ? reliabilityTrainNumber(snapshotTrain.operator, snapshotTrain.train_number) : selection?.commercialNumber ?? null
+
+  // Keep the selected journey and its commercial number between snapshots.
+  if (selection && snapshotTrain) {
+    const knownTrip = selection.trip_id == null && snapshotTrain.trip_id != null ? snapshotTrain.trip_id : undefined
+    if (knownTrip !== undefined || selection.commercialNumber !== commercialNumber) {
+      setSelection({ ...selection, trip_id: knownTrip ?? selection.trip_id, commercialNumber })
+    }
   }
   if (following && availability !== 'visible' && availability !== 'updating') setFollowing(false)
   if (showTrail && availability === 'absent') setShowTrail(false)
@@ -78,10 +86,10 @@ export default function useTrainSelection({
   function selectTrain(identity: TrainIdentity, center: boolean) {
     const feature = positions?.features.find(({ properties }) => matchesTrain(identity, properties))
     if (!feature) return false
-    const { train_id, trip_id } = feature.properties
+    const { train_id, trip_id, operator, train_number } = feature.properties
     if (!selection || selection.cycle !== cycle || selection.train_id !== train_id
       || (selection.trip_id ?? null) !== (trip_id ?? null)) {
-      setSelection({ train_id, trip_id, cycle })
+      setSelection({ train_id, trip_id, cycle, commercialNumber: reliabilityTrainNumber(operator, train_number) })
       setFollowing(false)
       setShowTrail(false)
       setCenterRequest(null)
@@ -113,7 +121,7 @@ export default function useTrainSelection({
   }
 
   return {
-    selection, train, availability, following, showTrail, coordinates, centerRequest, trailGeoJson,
+    selection, train, commercialNumber, availability, following, showTrail, coordinates, centerRequest, trailGeoJson,
     detailError: detail?.error ? trainRequestError(detail.error) : null,
     trailError: showTrail && coordinates && trail?.error ? trainRequestError(trail.error) : null,
     trailPending: Boolean(showTrail && coordinates && !trail?.data && !trail?.error),

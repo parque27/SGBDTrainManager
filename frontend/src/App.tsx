@@ -8,6 +8,7 @@ import TrainMap from './components/map/TrainMap'
 import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
 import StationDetails from './components/details/StationDetails'
 import TrainDetails from './components/details/TrainDetails'
+import TrainReliability from './components/details/TrainReliability'
 import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
 import { toTrainGeoJson } from './components/map/trainGeoJson'
@@ -308,6 +309,11 @@ export default function App() {
                           : selected.trailPending ? 'Carregant l’estela…' : 'No hi ha prou punts d’estela verificats en aquest minut.'}
                       </p>
                     )}
+                    <TrainReliability
+                      trainNumber={selected.commercialNumber}
+                      clock={connected ? clock : null}
+                      dataWindow={metadata?.data_window}
+                    />
                   </>
                 )}
               </DetailsPanel>
