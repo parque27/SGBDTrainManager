@@ -1,7 +1,7 @@
 # Backend design (KAN-14)
 
 How the FastAPI server works inside and where it meets the work of the rest of the team.
-Status: **for review**. What each person should read is listed in PR #9.
+Status: **implemented** (PRs listed in §9). What each person should read is listed in PR #9.
 
 ## 1. Who owns what
 
@@ -120,7 +120,7 @@ raw text through is not possible.
 | `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays` | 1 h (timetable) |
 | `GET /trains/by-number/{train_number}/reliability?days=` | `public.train_reliability(train_number, days)` (PR #8), days 1–4 | 1 h |
 | `GET /incidents?from=&to=&route_id=` | `public.incidents` | 1 h |
-| `GET /alerts?at=` | `import.alerts` + `import.alert_targets` for now (see §8) | 1 h |
+| `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12) | 1 h |
 
 The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `volatile-lru`), not freshness.
 
@@ -155,10 +155,9 @@ All times in responses are UTC ISO-8601. Error body: FastAPI's `{"detail": ...}`
 Decided:
 
 - **Clock controls admin only**, **replay loops**: see §2.
-- **Tables not in `public`** (alerts, alert_targets, cancellations, occupancy, stop_arrivals): the backend reads them
-  from `import.*` for now, **only inside `repositories/`**, so moving to `public` later changes a few SQL lines and
-  nothing else. Joan is asked to add to `public` only the ones the user stories need (alerts + alert_targets,
-  stop_arrivals for timetable vs reality); occupancy (FGC only) and cancellations stay in `import` unless needed.
+- **Tables in `public`**: since PR #12 alerts, alert_targets (empty = `NULL`, `UNIQUE NULLS NOT DISTINCT`) and
+  stop_arrivals are in `public` too, so the API reads only `public.*`. Occupancy (FGC only) and cancellations stay in
+  `import` and are not used (cancellations are already in `public.incidents`).
 - **Second lap of the replay** (answered by Luchaco in PR #10, «La segunda vuelta» in `modelo-de-claves.md`):
   - `ts:delay:*` / `ts:delay_max:*`: the same minutes are overwritten with the same values (`ON_DUPLICATE LAST`),
     no duplicates or errors, but the rest of the day from the previous lap is still there → the backend always

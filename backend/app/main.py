@@ -9,18 +9,29 @@ import logging
 import socket
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from psycopg import OperationalError
-from psycopg_pool import PoolTimeout
 
-from app import cache, db
+from app import cache, db, errors
 from app.config import get_settings
-from app.routers import health, routes
+from app.routers import health, meta, routes, stations, tracks
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
+
+DESCRIPTION = """
+API of the OCEMT train map: five recorded weekdays (2026-11-02 to 2026-11-06) of RENFE and FGC trains in Catalonia.
+
+- **Live** endpoints read the shared simulated clock that the replay publishes in Redis (503 if it is not running).
+- **History** and reference endpoints read PostgreSQL/PostGIS through a Redis query cache (`X-Cache: HIT|MISS`).
+- All times are UTC ISO-8601. Errors are `{"detail": ...}`.
+"""
+
+TAGS = [
+    {"name": "network", "description": "Lines, stations, line shapes and rail tracks (PostgreSQL + cache)"},
+    {"name": "meta", "description": "Data window and credits"},
+    {"name": "health", "description": "Are PostgreSQL and Redis answering?"},
+]
 
 
 def _quiet_dns_errors(loop: asyncio.AbstractEventLoop, context: dict) -> None:
@@ -44,23 +55,26 @@ async def lifespan(_: FastAPI):
     await db.close_pool()
 
 
-app = FastAPI(title="OCEMT API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="OCEMT API",
+    version=get_settings().api_version,
+    description=DESCRIPTION,
+    openapi_tags=TAGS,
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
     expose_headers=["X-Cache"],
 )
 
-@app.exception_handler(PoolTimeout)
-@app.exception_handler(OperationalError)
-async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
-    """PostgreSQL down or still loading the data (db/init runs on first start): 503, not 500."""
-    log.warning("PostgreSQL unavailable: %s", exc)
-    return JSONResponse(status_code=503, content={"detail": "PostgreSQL is not available yet, try again."})
-
+errors.register(app)
 
 app.include_router(health.router)
+app.include_router(meta.router)
 app.include_router(routes.router)
+app.include_router(stations.router)
+app.include_router(tracks.router)
