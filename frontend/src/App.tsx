@@ -8,14 +8,17 @@ import TrainMap from './components/map/TrainMap'
 import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
 import StationDetails from './components/details/StationDetails'
 import TrainDetails from './components/details/TrainDetails'
+import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
 import { toTrainGeoJson } from './components/map/trainGeoJson'
+import { useIncidents } from './hooks/useIncidents'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
 import { useRouteCatalog } from './hooks/useRouteCatalog'
 import { useStationCatalog } from './hooks/useStationCatalog'
 import useTrainSelection from './hooks/useTrainSelection'
 import { initialTrainFilters } from './types/filters'
 import { filterStations, matchesStationProvince, stationCoordinates } from './utils/stations'
+import type { IncidentsTab } from './types/events'
 import type { StationTab } from './types/network'
 import { filterTrainPositions } from './utils/trainFilters'
 import type { TrainAvailability } from './hooks/useTrainSelection'
@@ -48,7 +51,9 @@ interface StationSelection {
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [layers, setLayers] = useState({ tracks: false, stations: false })
+  const [layers, setLayers] = useState({ tracks: false, stations: false, incidents: false })
+  const [incidentsExpanded, setIncidentsExpanded] = useState(true)
+  const [incidentsTab, setIncidentsTab] = useState<IncidentsTab>('active')
   const [stationSelection, setStationSelection] = useState<StationSelection | null>(null)
   const [manualStationCenter, setManualStationCenter] = useState<{ coordinates: [number, number] } | null>(null)
   const [catalogRequested, setCatalogRequested] = useState(false)
@@ -56,7 +61,11 @@ export default function App() {
   const [filters, setFilters] = useState(initialTrainFilters)
   const { connection, issue, clock, positions, metadata, cycle, trailStarts } = useLiveSimulation()
   const { catalog, retry } = useRouteCatalog()
-  const stations = useStationCatalog(catalogRequested, catalogAttempt)
+  const connected = connection === 'connected'
+  const incidents = useIncidents(layers.incidents, incidentsExpanded && incidentsTab === 'detected',
+    connected ? clock?.simulated_at ?? null : null, cycle)
+  const incidentStations = incidents.active.data?.incidents.some(({ station_id }) => Boolean(station_id))
+  const stations = useStationCatalog(catalogRequested || Boolean(incidentStations), catalogAttempt)
   const station = stationSelection ? stations.byId.get(stationSelection.id) : undefined
   const stationPosition = useMemo(() => stationCoordinates(station?.geometry ?? null), [station])
   const visibleStations = useMemo(() => filterStations(stations.catalog, filters.province), [stations.catalog, filters.province])
@@ -64,7 +73,6 @@ export default function App() {
     ? { coordinates: stationPosition } : null, [stationSelection, stationPosition])
   const stationHidden = station && stationPosition
     && (!layers.stations || !matchesStationProvince(station.properties.province, filters.province))
-  const connected = connection === 'connected'
   const visiblePositions = useMemo(() => filterTrainPositions(positions, filters), [positions, filters])
   const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
   const selected = useTrainSelection({
@@ -103,6 +111,7 @@ export default function App() {
 
   function toggleLayer(layer: keyof typeof layers, visible: boolean) {
     if (layer === 'stations' && visible) setCatalogRequested(true)
+    if (layer === 'incidents' && visible) setIncidentsExpanded(true)
     setLayers((previous) => ({ ...previous, [layer]: visible }))
   }
 
@@ -314,6 +323,23 @@ export default function App() {
             ))}
           </div>
 
+          {layers.incidents && (
+            <IncidentsPanel
+              {...incidents}
+              connected={connected}
+              expanded={incidentsExpanded}
+              onToggleExpanded={() => setIncidentsExpanded((expanded) => !expanded)}
+              tab={incidentsTab}
+              onTab={setIncidentsTab}
+              routes={catalog.status === 'ready' ? catalog.routes : []}
+              positions={positions}
+              stations={stations.byId}
+              stationsLoaded={stations.loaded}
+              stationsFailed={Boolean(stations.error)}
+              onTrain={(identity) => openTrain(identity, true)}
+              onStation={(feature, center) => openStation(feature.properties.station_id, feature.properties.name, 'departures', center)}
+            />
+          )}
           <StatsPanel />
         </main>
       </div>

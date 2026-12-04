@@ -14,8 +14,8 @@ import type { TrainSearchProps } from '../search/TrainSearchForm'
 interface SidebarProps {
   open: boolean
   trainSearch: TrainSearchProps
-  layers: { tracks: boolean; stations: boolean }
-  onToggleLayer: (layer: 'tracks' | 'stations', visible: boolean) => void
+  layers: { tracks: boolean; stations: boolean; incidents: boolean }
+  onToggleLayer: (layer: keyof SidebarProps['layers'], visible: boolean) => void
   filters: TrainFilters
   catalog: RouteCatalog
   onChangeFilters: (filters: TrainFilters) => void
@@ -88,11 +88,8 @@ export default function Sidebar({
                 {label}
                 <input
                   type="checkbox"
-                  checked={layer !== 'incidents' && layers[layer]}
-                  disabled={layer === 'incidents'}
-                  onChange={(event) => {
-                    if (layer !== 'incidents') onToggleLayer(layer, event.target.checked)
-                  }}
+                  checked={layers[layer]}
+                  onChange={(event) => onToggleLayer(layer, event.target.checked)}
                   className="h-4 w-4 accent-sky-500"
                 />
               </label>

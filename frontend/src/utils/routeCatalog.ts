@@ -20,7 +20,7 @@ export interface LineGroup {
 
 export type RouteCatalog =
   | { status: 'loading' | 'error' }
-  | { status: 'ready'; groups: LineGroup[] }
+  | { status: 'ready'; groups: LineGroup[]; routes: Route[] }
 
 const lineOrder = new Intl.Collator('ca', { numeric: true })
 

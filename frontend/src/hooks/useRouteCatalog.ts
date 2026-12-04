@@ -14,7 +14,7 @@ export function useRouteCatalog() {
       try {
         const routes = await getRoutes(controller.signal)
         if (!controller.signal.aborted) {
-          setCatalog({ status: 'ready', groups: groupCommercialLines(routes) })
+          setCatalog({ status: 'ready', groups: groupCommercialLines(routes), routes })
         }
       } catch {
         if (!controller.signal.aborted) setCatalog({ status: 'error' })
