@@ -28,7 +28,7 @@ medidos ahí.
 | 16 | Incidencias activas | `GET /incidents/active` | `JSON.GET sim:incidents` | |
 | 17 | Gráfico de retraso medio y máximo, filtrable | `GET /stats/delay` | `TS.MRANGE … GROUPBY … REDUCE` | |
 | 18 | Trenes que se acercan a una estación | `GET /stations/{id}/approaching` | `FT.AGGREGATE … APPLY geodistance` | 0,9 ms |
-| 19 | Fiabilidad de un tren (% de viajes con retraso) | `GET /trains/by-number/{number}/reliability` | `public.train_reliability()` + caché | 20–80 ms → 0,4 ms |
+| 19 | Fiabilidad de un tren (% de viajes con retraso) | `GET /trains/by-number/{number}/reliability` | `public.train_reliability()` + caché | 2,4 ms → 0,05 ms |
 | 20 | Capa de vías | `GET /tracks` | Postgres + caché | 150 ms → 5 ms, 2,3 MB |
 
 Los nombres de los endpoints son una propuesta: los decide el backend.
@@ -702,31 +702,33 @@ async def approaching(r: Redis, station_id: str, limit: int = 10) -> list[dict]:
 ## 19. Fiabilidad: % de viajes con retraso (Postgres + caché)
 
 Es una pregunta sobre el **pasado**, así que la responde Postgres con la función de Joan,
-`public.train_reliability(número, días)` (PR #8). Redis la guarda en caché (receta 11): los datos
-grabados no cambian.
+`public.train_reliability(número, días, fecha_ref)` (PR #8; la fecha, PR #12). Redis la guarda en caché
+(receta 11): los datos grabados no cambian.
 
 ```python
-RELIABILITY_SQL = "SELECT * FROM public.train_reliability(%(train_number)s, %(days)s)"
+RELIABILITY_SQL = "SELECT * FROM public.train_reliability(%(train_number)s, %(days)s, %(ref)s)"
 
 
-async def reliability(train_number: str, days: int = 4) -> dict:
+async def reliability(r: Redis, train_number: str, days: int = 4) -> dict:
+    # Los días anteriores al simulado: el de hoy todavía no ha pasado
+    ref = (await sim_now(r)).astimezone(MADRID).date() - timedelta(days=1)
     row, source = await cache.get_or_set(
-        f"cache:v1:reliability:{train_number}:{days}",
-        lambda: db.fetch_one(RELIABILITY_SQL, {"train_number": train_number, "days": days}),
+        f"cache:v1:reliability:{train_number}:{days}:{ref}",
+        lambda: db.fetch_one(RELIABILITY_SQL, {"train_number": train_number, "days": days, "ref": ref}),
         ttl=3600)
     return row  # train_number, dies_analitzats, viatges, viatges_amb_retard, percentatge_retard, percentatge_puntualitat
 ```
 
 - "Con retraso" = el último retraso que se informó del viaje (≈ a la llegada) pasa de 5 min.
-- `days` va de 1 a 4 y cuenta los **últimos días de los datos** (hasta el 6-nov), no los anteriores al día
-  simulado: por eso la clave de caché no lleva la fecha.
+- `days` va de 1 a 4. Con `ref` cuenta los días que acaban en `ref`; sin ella (`NULL`), los últimos días
+  de los datos (hasta el 6-nov). Como la clave lleva `ref`, la caché cambia sola cuando cambia el día simulado.
 - Solo RENFE: los viajes de FGC no tienen número de tren.
 - Número que no existe: `viatges = 0` y los porcentajes a `null` (no "0 % puntual").
 - Los porcentajes salen como `Decimal`: `get_or_set` los pasa a número con `jsonable_encoder` (PR #9), así
   que la primera respuesta y las de la caché son iguales.
-- Probado con la función del PR #8 dentro de una transacción deshecha: tren 03062, 12 viajes, 9 con retraso
-  (75 %); 20–80 ms en Postgres (350 ms la primera llamada). Desde la caché, ~0,4 ms, como las demás
-  recetas con `get_or_set`.
+- Probado con la función del PR #12 dentro de una transacción deshecha: tren 03062 el 5-nov
+  (`ref` = 4-nov), 9 viajes, 6 con retraso (66,67 %); sin `ref`, 12 y 9. En el benchmark (`demo/benchmark.py`),
+  2,4 ms en Postgres frente a 0,05 ms desde la caché.
 
 ## 20. Capa de vías (Postgres + caché)
 

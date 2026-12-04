@@ -221,7 +221,7 @@ números se escapan: `@next_station:{renfe\:71801}`.
 Lo hace [`replay/replay.py`](../replay/replay.py):
 
 1. Lee las posiciones del minuto, entre 100 y 250 trenes según la hora:
-   `SELECT … FROM public.positions WHERE time = :minuto`, que usa el índice por `time`.
+   `SELECT … FROM public.positions WHERE time = :minuto`, que usa la clave primaria `(time, train_id)`.
    Con `--source csv` las lee de los CSV de `data/realtime/positions`.
 2. Lo escribe todo en **una sola transacción** (`MULTI`/`EXEC`), enviada en un solo viaje de red (pipeline):
    - `HSET train:{id} …` + `HDEL` de los campos que ya no aplican + `EXPIRE … 180`, por cada tren.

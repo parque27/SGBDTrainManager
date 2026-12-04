@@ -198,19 +198,39 @@ Pendiente: guardarlos en un `users.acl` y desactivar `default`.
   docker compose exec redis redis-cli --latency-history -i 5
   ```
 
-## 8. Para la memoria del trabajo: medir Redis frente a Postgres
+## 8. Medido: Redis frente a Postgres
 
-Haced la misma pregunta a las dos bases de datos y medid la latencia (p50/p95) con muchas repeticiones
-y varios clientes a la vez:
+La misma pregunta a las dos bases de datos, sobre el mismo minuto (5-nov 07:46, 215 trenes), con
+[`demo/benchmark.py`](../demo/benchmark.py):
 
-| Pregunta | PostgreSQL | Redis |
-|---|---|---|
-| Trenes dentro del mapa ahora | `WHERE time = :t AND geom && ST_MakeEnvelope(…)` (índice GiST) | `GEOSEARCH trains:geo BYBOX …` |
-| Los 10 más retrasados | `ORDER BY delay_s DESC LIMIT 10` | `ZREVRANGE trains:by_delay 0 9` |
-| Retraso medio por línea | `GROUP BY` sobre `positions` | `FT.AGGREGATE` o `TS.MGET` |
+```bash
+docker compose run --rm --no-deps -v "$PWD/redis/demo:/demo:ro" replay python /demo/benchmark.py
+```
 
-Con ~200 trenes, Postgres con índices también será rápido. La diferencia aparece con **muchos usuarios
-a la vez** y en que Redis ya tiene el "ahora" calculado. Hay que medirlo, no suponerlo.
+Latencia con 1 cliente (mediana de 300 repeticiones) y peticiones por segundo con 20 clientes a la vez:
+
+| Pregunta | Redis | PostgreSQL | Redis pet/s | Postgres pet/s |
+|---|---|---|---|---|
+| Mapa entero del minuto (≈200 trenes con línea, número, destino, estaciones, provincia) | `JSON.GET sim:snapshot`: **0,16 ms** | 5 joins + cruce de provincia: **19,4 ms** | **7.568** | **122** |
+| Trenes a menos de 3 km de Plaça Catalunya | `GEOSEARCH`: 0,13 ms | `ST_DWithin`: 0,42 ms | 6.205 | 2.832 |
+| Los 10 trenes más retrasados | `ZRANGE … REV`: 0,08 ms | `ORDER BY … LIMIT 10`: 0,11 ms | 12.580 | 9.194 |
+| Buscar un tren por su número | `FT.SEARCH`: 0,12 ms | join con `trips`: 0,10 ms | 9.986 | 8.030 |
+| Retraso medio de cada línea | `FT.AGGREGATE`: 0,42 ms | `GROUP BY`: 0,20 ms | 3.684 | 6.639 |
+| Fiabilidad de un tren (4 días) | caché `GET`: **0,05 ms** | `train_reliability()`: **2,4 ms** | **15.516** | **1.588** |
+
+Qué dice:
+- **Redis gana de verdad donde guarda el resultado ya hecho**: la foto del minuto (los joins los hace el
+  replay una vez por minuto, no cada usuario) y las cachés. Ahí es 45–120 veces más rápido y aguanta
+  10–60 veces más peticiones.
+- **Con una consulta pequeña y con índice, Postgres es igual de rápido** (top 10, buscar por número), e
+  incluso más en una agregación pequeña. Redis no es "más rápido en todo": es rápido porque tiene el
+  "ahora" preparado en RAM.
+- Memoria: Redis guarda solo el "ahora" (5,6 MB en RAM, ~1.000 claves); Postgres, los 5 días (1 GB en
+  disco, 978.960 posiciones). Guardarlo todo en RAM sería caro: por eso cada una hace lo suyo.
+
+Condiciones: un MacBook con Apple M3, todo en Docker. La imagen de PostGIS no existe para ARM y Postgres
+se ejecuta emulado (x86_64), así que sus tiempos son algo peores que en un servidor nativo. El cliente es
+Python (como el backend), así que en Redis buena parte del tiempo es del propio cliente.
 
 ## 9. Versiones: por qué Redis 8.10 y no 7
 
