@@ -18,6 +18,7 @@ router = APIRouter(tags=["history"], responses=UNAVAILABLE)
 
 @router.get("/stations/{station_id}/departures", response_model=DepartureBoard, responses=NOT_FOUND)
 async def departures(
+    response: Response,
     station_id: str,
     at: Annotated[datetime | None, Query(description="Time travel: board at this minute (UTC). Omit for live")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 15,
@@ -28,7 +29,8 @@ async def departures(
     station = await network_repo.get_station(station_id)
     if station is None:
         raise HTTPException(404, f"Unknown station_id {station_id!r}")
-    board = await history.departures(station_id, check_window(at, "at") if at else None, limit)
+    board, source = await history.departures(station_id, check_window(at, "at") if at else None, limit)
+    mark_cache(response, source)  # X-Cache refers to the timetable; delays are always read fresh
     return {"station_id": station_id, "station_name": station["name"], **board}
 
 

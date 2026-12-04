@@ -31,10 +31,13 @@ class Settings(BaseSettings):
 
     # `sim` = replay of the five recorded days (the only source of the MVP)
     data_source: str = "sim"
-    api_version: str = "0.5.0"
+    api_version: str = "1.0.0"
 
     # Header X-Admin-Token needed by POST /clock (pause / speed / seek). Empty = clock controls disabled.
     admin_token: str = ""
+
+    # Requests per IP and minute (INCREX in Redis). 0 = no limit.
+    rate_limit_per_minute: int = 600
 
     @property
     def postgres_conninfo(self) -> str:

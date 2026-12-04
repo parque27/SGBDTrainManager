@@ -5,13 +5,19 @@ import re
 from redis.commands.search.query import Query
 from redis.exceptions import ResponseError
 
-from app.cache import get_redis
+from app.live.client import live_redis as get_redis
 from app.errors import LiveUnavailable
 
 
 def tag(value: str) -> str:
     """Escape a value for a TAG field ('AVANT EXP' -> 'AVANT\\ EXP', 'renfe:71801' -> 'renfe\\:71801')."""
     return re.sub(r"([^\w])", r"\\\1", value)
+
+
+def is_missing_index(exc: ResponseError) -> bool:
+    """Redis 8: "SEARCH_INDEX_NOT_FOUND Index not found: idx:…"; older RediSearch: "idx:…: no such index"."""
+    text = str(exc).lower()
+    return "index not found" in text or "no such index" in text or "unknown index" in text
 
 
 def missing_index(exc: ResponseError, index: str) -> LiveUnavailable:
@@ -27,7 +33,7 @@ async def stations_autocomplete(text: str, limit: int = 10) -> list[dict]:
     try:
         res = await get_redis().ft("idx:stations").search(query)
     except ResponseError as exc:
-        if "no such index" in str(exc).lower():
+        if is_missing_index(exc):
             raise missing_index(exc, "idx:stations") from exc
         raise
     return [

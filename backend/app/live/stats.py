@@ -7,8 +7,8 @@ from redis.commands.search import reducers
 from redis.commands.search.aggregation import AggregateRequest, Desc
 from redis.exceptions import ResponseError
 
-from app.cache import get_redis
-from app.live.search import missing_index
+from app.live.client import live_redis as get_redis
+from app.live.search import is_missing_index, missing_index
 from app.timeutil import MADRID, as_dt, iso
 
 
@@ -96,7 +96,7 @@ async def lines_now() -> list[dict]:
     try:
         res = await get_redis().ft("idx:trains").aggregate(req)
     except ResponseError as exc:
-        if "no such index" in str(exc).lower():
+        if is_missing_index(exc):
             raise missing_index(exc, "idx:trains") from exc
         raise
     rows = [dict(zip(row[::2], row[1::2])) for row in res.rows]

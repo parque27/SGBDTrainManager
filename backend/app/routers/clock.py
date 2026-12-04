@@ -5,9 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from app.cache import get_redis
 from app.errors import LiveUnavailable
 from app.live import control, events, snapshot
+from app.live.client import live_redis
 from app.schemas.common import UNAVAILABLE, Message
 from app.schemas.live import Clock, ClockControl, ControlAccepted
 from app.security import require_admin
@@ -52,7 +52,7 @@ async def live_events(request: Request) -> StreamingResponse:
     and fetch `/live/positions` only when `simulated_at` changes."""
     first = await snapshot.get_clock()
     return StreamingResponse(
-        events.clock_events(get_redis(), request.is_disconnected, first),
+        events.clock_events(live_redis(), request.is_disconnected, first),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

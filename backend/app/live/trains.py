@@ -5,8 +5,8 @@ import re
 from redis.commands.search.query import Query
 from redis.exceptions import ResponseError
 
-from app.cache import get_redis
-from app.live.search import missing_index, tag
+from app.live.client import live_redis as get_redis
+from app.live.search import is_missing_index, missing_index, tag
 
 FLOAT_FIELDS = ("lat", "lon", "speed_kmh")
 INT_FIELDS = ("delay_s",)
@@ -81,8 +81,8 @@ def build_query(
             ("movement", movement), ("next_station", next_station), ("train_number", train_number),
             ("trip_id", trip_id))
     for field, value in tags:
-        if value:
-            values = [v.strip() for v in value.split(",") if v.strip()]  # "R1,R2" = R1 or R2
+        values = [v.strip() for v in (value or "").split(",") if v.strip()]  # "R1,R2" = R1 or R2
+        if values:  # "", " " or "," = no filter (an empty @field:{} is a syntax error in Redis)
             parts.append(f"@{field}:{{{' | '.join(tag(v) for v in values)}}}")
     if min_delay_s is not None:
         parts.append(f"@delay_s:[{int(min_delay_s)} +inf]")
@@ -99,7 +99,7 @@ async def search(query_text: str, limit: int, offset: int = 0) -> tuple[str | No
     try:
         res = await r.ft("idx:trains").search(query)
     except ResponseError as exc:
-        if "no such index" in str(exc).lower():
+        if is_missing_index(exc):
             raise missing_index(exc, "idx:trains") from exc
         raise
     now = await r.get("sim:clock")
