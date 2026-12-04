@@ -1,7 +1,9 @@
 """Benchmark: la misma pregunta a Redis y a PostgreSQL, sobre el mismo minuto (docs/tecnicas.md §8).
 
-Desde la raíz del repo, con el docker-compose en marcha:
+Desde la raíz del repo, con el docker-compose en marcha y el replay reconstruido (la foto del minuto
+necesita `train_number`, PR #10):
 
+    docker compose up -d --build replay
     docker compose run --rm --no-deps -v "$PWD/redis/demo:/demo:ro" replay python /demo/benchmark.py
 
 Pausa el replay mientras mide (para que el "ahora" no cambie a mitad) y al acabar deja `sim:control`
@@ -122,6 +124,16 @@ def throughput(fn, connect) -> float:
     return CLIENTS * PER_CLIENT / elapsed
 
 
+def restore_control(r: redis.Redis, before: dict) -> None:
+    """Deja `sim:control` como estaba, en una sola transacción: el replay nunca lo ve a medias."""
+    restore = {k: v for k, v in before.items() if k != "seek"}  # un salto pendiente no se repite
+    with r.pipeline(transaction=True) as tx:
+        tx.delete("sim:control")
+        if restore:
+            tx.hset("sim:control", mapping=restore)
+        tx.execute()
+
+
 def main() -> None:
     def redis_connect():
         return redis.Redis.from_url(REDIS_URL, decode_responses=True)
@@ -135,10 +147,26 @@ def main() -> None:
     time.sleep(1)  # el replay lo aplica en menos de 0,5 s
     try:
         t = r.get("sim:clock")
-        snapshot = json.loads(r.execute_command("JSON.GET", "sim:snapshot"))
-        train_number = next(p["train_number"] for p in snapshot["positions"] if p.get("train_number"))
-        with pg_connect() as c:
-            row = c.execute(RELIABILITY_SQL, {"num": train_number}).fetchone()
+        raw = r.execute_command("JSON.GET", "sim:snapshot")
+        if raw is None:
+            raise SystemExit("No hay sim:snapshot en Redis: arranca el replay (docker compose up -d replay).")
+        snapshot = json.loads(raw)
+        positions = snapshot.get("positions") or []
+        jump = "Espera o salta a otra hora: HSET sim:control seek 2026-11-05T06:46:00Z"
+        if not positions:
+            raise SystemExit(f"El minuto simulado ({t}) no tiene trenes: de madrugada no circula ninguno. {jump}")
+        if not any("train_number" in p for p in positions):
+            raise SystemExit("La foto del minuto no trae train_number: el replay es anterior al PR #10. "
+                             "Reconstrúyelo con: docker compose up -d --build replay")
+        train_number = next((p["train_number"] for p in positions if p.get("train_number")), None)
+        if train_number is None:
+            raise SystemExit(f"En el minuto {t} solo hay trenes de FGC, que no tienen número. {jump}")
+        try:
+            with pg_connect() as c:
+                row = c.execute(RELIABILITY_SQL, {"num": train_number}).fetchone()
+        except psycopg.errors.UndefinedFunction:
+            raise SystemExit("No existe public.train_reliability(): el volumen de Postgres es anterior al PR #8. "
+                             "Vuelve a ejecutar db/init/03-public-schema.sql o recrea el volumen.") from None
         cache_key = "cache:v1:bench:reliability"
         r.set(cache_key, json.dumps(row, default=str), ex=600)
 
@@ -167,9 +195,7 @@ def main() -> None:
         r.delete(cache_key)
         print("\nJSON:", json.dumps(results))
     finally:
-        r.delete("sim:control")
-        if control_before:
-            r.hset("sim:control", mapping={k: v for k, v in control_before.items() if k != "seek"})
+        restore_control(r, control_before)
 
 
 if __name__ == "__main__":

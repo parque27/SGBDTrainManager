@@ -200,12 +200,16 @@ Pendiente: guardarlos en un `users.acl` y desactivar `default`.
 
 ## 8. Medido: Redis frente a Postgres
 
-La misma pregunta a las dos bases de datos, sobre el mismo minuto (5-nov 07:46, 215 trenes), con
-[`demo/benchmark.py`](../demo/benchmark.py):
+La misma pregunta a las dos bases de datos, sobre el mismo minuto (5-nov a las 07:46 hora de Barcelona,
+06:46Z; 215 trenes), con [`demo/benchmark.py`](../demo/benchmark.py):
 
 ```bash
+docker compose up -d --build replay   # la foto del minuto necesita train_number (PR #10)
 docker compose run --rm --no-deps -v "$PWD/redis/demo:/demo:ro" replay python /demo/benchmark.py
 ```
+
+Si el replay o el volumen de Postgres son anteriores a los PR #10 u #8, o si el minuto simulado no tiene
+trenes de Renfe (de madrugada), el script se para con un mensaje que dice qué hacer.
 
 Latencia con 1 cliente (mediana de 300 repeticiones) y peticiones por segundo con 20 clientes a la vez:
 

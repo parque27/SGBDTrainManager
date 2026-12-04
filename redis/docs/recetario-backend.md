@@ -724,6 +724,9 @@ async def reliability(r: Redis, train_number: str, days: int = 4) -> dict:
   de los datos (hasta el 6-nov). Como la clave lleva `ref`, la caché cambia sola cuando cambia el día simulado.
 - Solo RENFE: los viajes de FGC no tienen número de tren.
 - Número que no existe: `viatges = 0` y los porcentajes a `null` (no "0 % puntual").
+- Los primeros días simulados tienen menos historia. El 2-nov (`ref` = 1-nov, antes de los datos) sale lo
+  mismo que con un número que no existe: `viatges = 0` y porcentajes `null`; el frontend debe mostrar
+  «sense dades». El 3-nov solo cuenta el 2-nov, aunque `dies_analitzats` diga 4.
 - Los porcentajes salen como `Decimal`: `get_or_set` los pasa a número con `jsonable_encoder` (PR #9), así
   que la primera respuesta y las de la caché son iguales.
 - Probado con la función del PR #12 dentro de una transacción deshecha: tren 03062 el 5-nov
