@@ -101,9 +101,6 @@ regenerated with `docker compose exec backend python -m scripts.measure`.
 docker compose exec backend pytest
 ```
 
-CI (`.github/workflows/backend.yml`) runs the unit tests on every PR and the whole suite against `docker compose`
-with the real data (PostgreSQL loads `data/` through `db/init`, the replay publishes, then `pytest`).
-
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
 - `tests/test_history.py`: time travel, trips, departures (live and history) and reliability.

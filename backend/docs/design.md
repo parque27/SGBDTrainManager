@@ -191,4 +191,4 @@ Open:
 | 2 (KAN-16, #15) | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, PR #10 (new fields and filters) |
 | 3 (KAN-17, #16) | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
 | 4 (KAN-18, #17) | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, PR #10 (`trail:*`, `sim:incidents`, `ts:delay_max:*`) |
-| 5 (KAN-19) | Hardening: Redis circuit breaker, rate limit, cache lock, CI pytest, measurements and `EXPLAIN ANALYZE` (production compose stays with KAN-7) | 2, 3 |
+| 5 (KAN-19) | Hardening: Redis circuit breaker, rate limit, cache lock, measurements and `EXPLAIN ANALYZE` (production compose stays with KAN-7) | 2, 3 |
