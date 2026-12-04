@@ -8,6 +8,7 @@ import type { Clock } from '../../types/live'
 
 interface HeaderProps {
   onToggleSidebar: () => void
+  sidebarOpen: boolean
   connected: boolean
   connectionLabel: string
   clock: Clock | null
@@ -24,6 +25,7 @@ const statusLabels = { playing: 'En reproducció', paused: 'En pausa', finished:
 
 export default function Header({
   onToggleSidebar,
+  sidebarOpen,
   connected,
   connectionLabel,
   clock,
@@ -38,6 +40,8 @@ export default function Header({
           onClick={onToggleSidebar}
           className="rounded-md p-2 text-app-muted hover:bg-app-surface hover:text-white"
           aria-label="Mostrar o ocultar filtres"
+          aria-expanded={sidebarOpen}
+          aria-controls="dashboard-filters"
         >
           <PanelLeft size={20} />
         </button>

@@ -8,6 +8,9 @@ import DetailsPanel from './components/details/DetailsPanel'
 import StatsPanel from './components/charts/StatsPanel'
 import { toTrainGeoJson } from './components/map/trainGeoJson'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
+import { useRouteCatalog } from './hooks/useRouteCatalog'
+import { initialTrainFilters } from './types/filters'
+import { filterTrainPositions } from './utils/trainFilters'
 
 const connectionIssues = {
   backend: 'Servidor no disponible. Reintentant la connexió…',
@@ -20,10 +23,21 @@ const connectionIssues = {
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [filters, setFilters] = useState(initialTrainFilters)
   const { connection, issue, clock, positions, metadata } = useLiveSimulation()
-  const trains = useMemo(() => toTrainGeoJson(positions), [positions])
-  const visibleCount = positions && (positions.count === trains.features.length
-    ? positions.count : trains.features.length)
+  const { catalog, retry } = useRouteCatalog()
+  const visiblePositions = useMemo(() => filterTrainPositions(positions, filters), [positions, filters])
+  const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
+  const visibleCount = positions ? trains.features.length : null
+  let emptyMessage = ''
+  if (positions && visibleCount === 0) {
+    if (positions.total === 0) emptyMessage = 'Cap tren en circulació en aquest minut simulat.'
+    else if (positions.features.length > 0 && visiblePositions.length === 0) {
+      emptyMessage = 'Cap tren coincideix amb els filtres.'
+    } else {
+      emptyMessage = 'Cap tren visible amb una posició vàlida.'
+    }
+  }
   const connectionLabel = {
     loading: 'Connectant amb la simulació…',
     connected: 'Simulació connectada',
@@ -34,6 +48,7 @@ export default function App() {
     <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-app-text">
 
       <Header
+        sidebarOpen={sidebarOpen}
         connected={connection === 'connected'}
         connectionLabel={connectionLabel}
         clock={clock}
@@ -44,7 +59,14 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
 
-        {sidebarOpen && <Sidebar />}
+        <Sidebar
+          open={sidebarOpen}
+          filters={filters}
+          catalog={catalog}
+          onChangeFilters={setFilters}
+          onResetFilters={() => setFilters(initialTrainFilters)}
+          onRetryCatalog={retry}
+        />
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
 
@@ -62,7 +84,7 @@ export default function App() {
                 <output aria-label="Trens visibles" aria-live="off">{visibleCount ?? '—'}</output>
               </p>
 
-              {positions && visibleCount !== positions.total && (
+              {positions && (
                 <p className="text-xs text-app-muted">{positions.total} trens en circulació</p>
               )}
               {issue && <p role="status" className="mt-1 text-xs text-amber-300">{connectionIssues[issue]}</p>}
@@ -71,8 +93,8 @@ export default function App() {
                   {connection === 'loading' ? 'Carregant la simulació…' : 'Actualitzant les posicions…'}
                 </p>
               )}
-              {positions && visibleCount === 0 && (
-                <p className="mt-1 text-xs text-app-muted">Cap tren visible en aquest minut simulat.</p>
+              {emptyMessage && (
+                <p className="mt-1 text-xs text-app-muted">{emptyMessage}</p>
               )}
             </div>
 
