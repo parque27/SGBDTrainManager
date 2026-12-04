@@ -297,6 +297,43 @@ AS $$
 $$;
 
 -- 12. AVISOS I DESTINATARIS (Alerts & Alert Targets)
+
+CREATE TABLE IF NOT EXISTS public.alerts (
+    alert_id TEXT PRIMARY KEY,
+    operator TEXT,
+    first_seen TIMESTAMPTZ,
+    last_seen TIMESTAMPTZ,
+    active_start TIMESTAMPTZ,
+    active_end TIMESTAMPTZ,
+    header TEXT,
+    description TEXT,
+    language TEXT,
+    live BOOLEAN
+);
+
+TRUNCATE TABLE public.alerts CASCADE;
+INSERT INTO public.alerts (
+    alert_id, operator, first_seen, last_seen, active_start, active_end,
+    header, description, language, live
+)
+SELECT
+    alert_id,
+    NULLIF(operator, ''),
+    first_seen,
+    last_seen,
+    active_start,
+    active_end,
+    NULLIF(header, ''),
+    NULLIF(description, ''),
+    NULLIF(language, ''),
+    live
+FROM import.alerts
+WHERE alert_id IS NOT NULL AND alert_id <> ''
+ON CONFLICT (alert_id) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_alerts_active_window ON public.alerts (active_start, active_end);
+CREATE INDEX IF NOT EXISTS idx_alerts_operator ON public.alerts (operator);
+
 CREATE TABLE IF NOT EXISTS public.alert_targets (
     target_id BIGSERIAL PRIMARY KEY,
     alert_id TEXT NOT NULL REFERENCES public.alerts(alert_id) ON DELETE CASCADE,
