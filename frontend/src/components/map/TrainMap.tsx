@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Map, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl'
+import type { GeoJSONSource } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { LoaderCircle, MapPin, AlertTriangle } from 'lucide-react'
 
 import 'maplibre-gl/dist/maplibre-gl.css'
+import type { TrainGeoJson } from './trainGeoJson'
 
 import {
   MAP_STYLE,
@@ -15,13 +17,25 @@ import {
 setWorkerUrl(mapWorkerUrl)
 
 const MAP_LOAD_TIMEOUT_MS = 20_000
+const TRAIN_SOURCE = 'live-trains'
 
-export default function TrainMap() {
+export default function TrainMap({ trains }: { trains: TrainGeoJson }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
+  const trainsRef = useRef(trains)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  useLayoutEffect(() => {
+    trainsRef.current = trains
+    const map = mapRef.current
+    const source = map?.getSource<GeoJSONSource>(TRAIN_SOURCE)
+    if (!map || !source) return
+
+    map.setLayoutProperty(TRAIN_SOURCE, 'visibility', trains.features.length ? 'visible' : 'none')
+    void source.setData(trains)
+  }, [trains])
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) {
@@ -80,6 +94,19 @@ export default function TrainMap() {
 
     map.once('style.load', () => {
       styleLoaded = true
+      map.addSource(TRAIN_SOURCE, { type: 'geojson', data: trainsRef.current })
+      map.addLayer({
+        id: TRAIN_SOURCE,
+        type: 'circle',
+        source: TRAIN_SOURCE,
+        layout: { visibility: trainsRef.current.features.length ? 'visible' : 'none' },
+        paint: {
+          'circle-color': ['get', 'markerColor'],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 10, 5, 16, 8],
+          'circle-stroke-color': '#f1f5f9',
+          'circle-stroke-width': 1.25,
+        },
+      })
     })
 
     map.once('load', () => {
