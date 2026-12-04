@@ -94,7 +94,8 @@ invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
   browser request arrives from the network gateway (`172.x.0.1`), so it is one counter for the whole machine: for a
   demo with the clock above x60 set `RATE_LIMIT_PER_MINUTE=0` in `.env`.
 - **Errors**: PostgreSQL down or still loading, schema out of date, Redis down, replay stopped → 503 with what to
-  do. Bad parameters → 422. Unknown ids → 404.
+  do. Bad parameters → 422 (also control characters such as NUL in the path or query, which PostgreSQL text cannot
+  hold). Unknown ids → 404. Empty search filters (`line=,`) mean no filter.
 
 Measurements (cache MISS vs HIT, live endpoints, `EXPLAIN ANALYZE`): [docs/performance.md](docs/performance.md),
 regenerated with `docker compose exec backend python -m scripts.measure`.

@@ -143,3 +143,58 @@ def test_failing_query_answers_fast_every_time(client, monkeypatch, flush_cache)
         assert time.perf_counter() - started < 1.0
     keys = client.portal.call(lambda: cache.get_redis().exists("lock:cache:v1:alerts:all"))
     assert keys == 0 and not cache.breaker_open()
+
+
+# --- found by fuzzing every endpoint ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", [
+    "/trips/%00", "/trips/a%00b/delays", "/routes/%00/shape", "/stations/%00/departures?at=2026-11-05T07:00:00Z",
+    "/trains/by-number/%00/reliability", "/history/trains/%00/path?from=2026-11-05T05:00:00Z",
+    "/incidents?from=2026-11-05T06:00:00Z&route_id=%00", "/trains/search?line=%00", "/trains/search?q=a%0Ab",
+    "/live/positions?line=%1F",
+])
+def test_control_characters_are_422_not_500(client, path):
+    """A NUL byte reached PostgreSQL (500: text cannot contain NUL) or the Redis search syntax (503)."""
+    r = client.get(path)
+    assert r.status_code == 422 and "control characters" in r.json()["detail"]
+
+
+def test_normal_text_with_accents_and_spaces_still_works(client):
+    assert client.get("/stations/autocomplete", params={"q": "Sant Adrià"}).status_code == 200
+
+
+@pytest.mark.parametrize("value", ["", " ", ",", ",,", " , "])
+def test_empty_search_filters_mean_no_filter(client, value):
+    """`line=,` used to build `@line:{}`, a Redis syntax error (503)."""
+    if client.get("/clock").status_code == 503:
+        pytest.skip("replay not running")
+    unfiltered = client.get("/trains/search").json()["total"]
+    for field in ("line", "service", "province", "train_number", "trip_id", "next_station"):
+        r = client.get("/trains/search", params={field: value})
+        assert r.status_code == 200, (field, r.text)
+        assert abs(r.json()["total"] - unfiltered) <= 30  # same minute or the next one
+
+
+def test_map_bbox_is_exact(client):
+    """The live/history maps filter in Python: a bbox must not be rounded out (it returned trains at 2.101 for a box
+    starting at 2.105)."""
+    box = (2.105, 41.30, 2.137, 41.45)
+    params = {"bbox": ",".join(map(str, box))}
+    history = client.get("/history/positions", params={**params, "at": "2026-11-05T07:00:00Z"}).json()["features"]
+    trains = history
+    if client.get("/clock").status_code == 200:
+        trains = trains + client.get("/live/positions", params=params).json()["features"]
+    for f in trains:
+        lon, lat = f["geometry"]["coordinates"]
+        assert box[0] <= lon <= box[2] and box[1] <= lat <= box[3]
+
+
+def test_missing_search_index_message():
+    from redis.exceptions import ResponseError
+
+    from app.live.search import is_missing_index
+
+    assert is_missing_index(ResponseError("SEARCH_INDEX_NOT_FOUND Index not found: idx:trains"))  # Redis 8
+    assert is_missing_index(ResponseError("idx:trains: no such index"))  # older RediSearch
+    assert not is_missing_index(ResponseError("Syntax error at offset 7"))
