@@ -1,1 +1,17 @@
 @import "tailwindcss";
+
+@theme {
+  --color-app-bg: #020617;
+  --color-app-panel: #0f172a;
+  --color-app-surface: #1e293b;
+  --color-app-border: #334155;
+  --color-app-text: #f1f5f9;
+  --color-app-muted: #94a3b8;
+  --color-app-accent: #38bdf8;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+}
