@@ -13,6 +13,7 @@ timeout, not one per request. Live endpoints answer 503 at once while it is open
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import secrets
@@ -138,7 +139,14 @@ async def _cached(
             if cached is not None:
                 return decode(cached), "cache"
             if await redis.set(lock, token, nx=True, px=LOCK_MS):
-                value, text = encode(await loader())
+                try:
+                    value, text = encode(await loader())
+                except BaseException:
+                    # The query failed (PostgreSQL down, old schema...) or the request was cancelled: release the
+                    # lock now, or every request for this key would wait LOCK_MS for the same error.
+                    with contextlib.suppress(RedisError):
+                        await redis.execute_command("DELEX", lock, "IFEQ", token)
+                    raise
                 # From here the answer is ready: a Redis error while storing it or releasing the lock (e.g.
                 # OutOfMemoryError on the write) must not run the SQL a second time.
                 await _store_and_release(redis, key, text, ttl, lock, token)

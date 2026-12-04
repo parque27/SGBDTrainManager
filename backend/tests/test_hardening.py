@@ -121,3 +121,25 @@ def test_rate_limit_request_errors_do_not_open_the_breaker(client, monkeypatch, 
     monkeypatch.setattr(cache, "get_redis", lambda: Failing())
     assert client.portal.call(ratelimit.allow, "test-errors", 1)
     assert not cache.breaker_open()
+
+
+def test_failing_query_answers_fast_every_time(client, monkeypatch, flush_cache):
+    """Review of #18 (Adrián): with public.alerts missing, the 2nd and 3rd /alerts waited 5 s on the stale lock."""
+    import time
+
+    from psycopg.errors import UndefinedTable
+
+    from app.repositories import events as events_repo
+
+    async def missing_table():
+        raise UndefinedTable('relation "public.alerts" does not exist')
+
+    flush_cache("cache:v1:alerts:all")
+    monkeypatch.setattr(events_repo, "all_alerts", missing_table)
+    for _ in range(3):
+        started = time.perf_counter()
+        r = client.get("/alerts", params={"at": "2026-11-05T07:00:00Z"})
+        assert r.status_code == 503 and "public.alerts" in r.json()["detail"]
+        assert time.perf_counter() - started < 1.0
+    keys = client.portal.call(lambda: cache.get_redis().exists("lock:cache:v1:alerts:all"))
+    assert keys == 0 and not cache.breaker_open()

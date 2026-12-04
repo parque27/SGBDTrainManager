@@ -1,6 +1,7 @@
 """Unit tests for the cache-aside helper (no real Redis needed)."""
 
 import asyncio
+import time
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -253,3 +254,24 @@ def test_redis_error_after_the_query_does_not_repeat_it(fake, fail_on):
     loader, calls = counting_loader({"a": 1})
     assert asyncio.run(cache.get_or_set("k", loader)) == ({"a": 1}, "database")
     assert calls["n"] == 1 and not cache.breaker_open()
+
+
+# --- the lock never outlives a failed query (review of #18) --------------------------------------------------
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError], ids=["query fails", "request cancelled"])
+def test_failing_loader_releases_the_lock(fake, error):
+    """A failed query (PostgreSQL down, old schema) or a cancelled request must not leave lock:{key}: otherwise
+    every request for that key waits LOCK_MS (5 s) for the same error."""
+    redis = fake()
+
+    async def failing():
+        raise error("relation public.alerts does not exist")
+
+    for _ in range(3):
+        started = time.perf_counter()
+        with pytest.raises(error):
+            asyncio.run(cache.get_or_set("k", failing))
+        assert time.perf_counter() - started < 0.5  # no waiting on a stale lock
+        assert "lock:k" not in redis.store
+    assert "k" not in redis.store and not cache.breaker_open()
