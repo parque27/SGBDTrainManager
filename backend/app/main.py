@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import cache, db, errors
 from app.config import get_settings
-from app.routers import clock, health, live, meta, routes, stations, tracks, trains
+from app.routers import clock, departures, health, history, live, meta, routes, stations, tracks, trains, trips
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ API of the OCEMT train map: five recorded weekdays (2026-11-02 to 2026-11-06) of
 TAGS = [
     {"name": "live", "description": "Shared simulated clock and the trains of the current minute (Redis, replay). "
      "503 if the replay is not running"},
+    {"name": "history", "description": "Time travel and trips: any minute of the recorded days, departures, "
+     "reliability (PostgreSQL + cache)"},
     {"name": "network", "description": "Lines, stations, line shapes and rail tracks (PostgreSQL + cache)"},
     {"name": "meta", "description": "Data window and credits"},
     {"name": "health", "description": "Are PostgreSQL and Redis answering?"},
@@ -83,3 +85,6 @@ app.include_router(tracks.router)
 app.include_router(clock.router)
 app.include_router(live.router)
 app.include_router(trains.router)
+app.include_router(history.router)
+app.include_router(trips.router)
+app.include_router(departures.router)

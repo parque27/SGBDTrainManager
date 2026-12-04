@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # `sim` = replay of the five recorded days (the only source of the MVP)
     data_source: str = "sim"
-    api_version: str = "0.3.0"
+    api_version: str = "0.4.0"
 
     # Header X-Admin-Token needed by POST /clock (pause / speed / seek). Empty = clock controls disabled.
     admin_token: str = ""
