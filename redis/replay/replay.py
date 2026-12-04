@@ -103,7 +103,7 @@ class Network:
 
 
 class PostgresSource:
-    """Lee de public.positions: una consulta por minuto (usa el índice por time)."""
+    """Lee de public.positions: una consulta por minuto (usa la clave primaria (time, train_id))."""
 
     # Todo sale como texto, igual que en los CSV, para que el resto del replay no dependa de la fuente
     POSITIONS_SQL = """
