@@ -28,7 +28,7 @@ async def allow(client_ip: str, per_minute: int) -> bool:
             "INCREX", f"ratelimit:api:{client_ip}", "BYINT", 1, "UBOUND", per_minute, "EX", 60, "ENX"
         )
     except RedisError as exc:
-        cache.trip_breaker(exc)
+        cache.note_redis_error(exc)  # breaker only if Redis is unreachable
         return True
     return bool(accepted)
 

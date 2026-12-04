@@ -82,13 +82,16 @@ invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
 
 ## Robustness
 
-- **Circuit breaker** (`cache.py`): after a Redis error the server skips Redis for 5 s. Cached endpoints go straight
+- **Circuit breaker** (`cache.py`): after a Redis connection error or timeout the server skips Redis for 5 s (a command
+  Redis rejects, `ResponseError`, only fails that request). Cached endpoints go straight
   to PostgreSQL and live endpoints answer 503 at once, instead of a 2 s timeout per request.
 - **Anti-stampede lock**: on a cache miss only one request runs the SQL (`SET lock:{key} NX PX 5000`); the others
   wait for the cache. The lock is released with `DELEX … IFEQ token` (Redis 8.4), so a slow query never deletes
   somebody else's lock.
 - **Rate limit** (`ratelimit.py`): `RATE_LIMIT_PER_MINUTE` requests per IP and minute (default 600, 0 = off) with one
-  `INCREX` (Redis 8.8). 429 + `Retry-After` when exceeded; never blocks when Redis is down.
+  `INCREX` (Redis 8.8). 429 + `Retry-After` when exceeded; never blocks when Redis is down. Behind Docker every
+  browser request arrives from the network gateway (`172.x.0.1`), so it is one counter for the whole machine: for a
+  demo with the clock above x60 set `RATE_LIMIT_PER_MINUTE=0` in `.env`.
 - **Errors**: PostgreSQL down or still loading, schema out of date, Redis down, replay stopped → 503 with what to
   do. Bad parameters → 422. Unknown ids → 404.
 

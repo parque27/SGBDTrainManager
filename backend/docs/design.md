@@ -151,7 +151,7 @@ The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `
 | Redis down | query cache → PostgreSQL directly; live endpoints → 503 |
 
 Redis down used to cost ~6 s per request (connect timeouts). Now a circuit breaker (`cache.py`, `live/client.py`)
-skips Redis for 5 s after an error: one timeout, then cached endpoints go straight to PostgreSQL (~20 ms) and live
+skips Redis for 5 s after a connection error or timeout (not after a `ResponseError`, which only fails that request): one timeout, then cached endpoints go straight to PostgreSQL (~20 ms) and live
 endpoints answer 503 at once. Measured in [performance.md](performance.md).
 
 All times in responses are UTC ISO-8601. Error body: FastAPI's `{"detail": ...}`.

@@ -9,19 +9,20 @@ from app import cache
 
 
 class FakeRedis:
-    def __init__(self, fail: bool = False):
+    def __init__(self, fail: bool = False, error: type[Exception] = RedisConnectionError):
         self.store: dict[str, str] = {}
         self.ttls: dict[str, int] = {}
         self.fail = fail
+        self.error = error
 
     async def get(self, key):
         if self.fail:
-            raise RedisConnectionError("down")
+            raise self.error("down")
         return self.store.get(key)
 
     async def set(self, key, value, ex=None, nx=False, px=None):
         if self.fail:
-            raise RedisConnectionError("down")
+            raise self.error("down")
         if nx and key in self.store:
             return None
         self.store[key] = value
@@ -30,7 +31,7 @@ class FakeRedis:
 
     async def execute_command(self, *args):
         if self.fail:
-            raise RedisConnectionError("down")
+            raise self.error("down")
         if args[0] == "DELEX" and args[2] == "IFEQ":  # DELEX key IFEQ value
             if self.store.get(args[1]) == args[3]:
                 del self.store[args[1]]
@@ -165,3 +166,23 @@ def test_breaker_skips_redis_after_a_failure(fake):
     cache.reset_breaker()
     asyncio.run(cache.get_or_set("k", loader))
     assert "k" in redis.store
+
+
+def test_rejected_command_does_not_open_the_breaker(fake):
+    """A ResponseError means Redis is up but rejected that command: fall back to PostgreSQL for this request only."""
+    from redis.exceptions import ResponseError
+
+    fake(fail=True, error=ResponseError)
+    loader, calls = counting_loader({"a": 1})
+    assert asyncio.run(cache.get_or_set("k", loader)) == ({"a": 1}, "database")
+    assert calls["n"] == 1
+    assert not cache.breaker_open()
+
+
+def test_timeout_opens_the_breaker(fake):
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    fake(fail=True, error=RedisTimeoutError)
+    loader, _ = counting_loader({"a": 1})
+    asyncio.run(cache.get_or_set("k", loader))
+    assert cache.breaker_open()

@@ -8,7 +8,7 @@ Read path for every cached endpoint:
 PostgreSQL is the source of truth. Redis only keeps copies that may expire or be flushed,
 so if Redis is empty or down the loader is used and the API keeps working (just slower).
 
-Circuit breaker: after a Redis error the server skips Redis for `BREAKER_SECONDS`, so a stopped Redis costs one
+Circuit breaker: after a connection error or timeout the server skips Redis for `BREAKER_SECONDS`, so a stopped Redis costs one
 timeout, not one per request. Live endpoints answer 503 at once while it is open.
 """
 
@@ -22,7 +22,9 @@ from typing import Any, Literal
 
 from fastapi.encoders import jsonable_encoder
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.config import Settings
 
@@ -81,6 +83,20 @@ def trip_breaker(exc: Exception) -> None:
     _open_until = time.monotonic() + BREAKER_SECONDS
 
 
+def redis_is_down(exc: Exception) -> bool:
+    """Only a connection error or a timeout means Redis is unreachable. A ResponseError (a command Redis rejected,
+    e.g. a search offset too large) is a problem of that one request: it must not cut Redis off for everybody."""
+    return isinstance(exc, (RedisConnectionError, RedisTimeoutError))
+
+
+def note_redis_error(exc: Exception) -> None:
+    """Trip the breaker if Redis is unreachable; otherwise just log it."""
+    if redis_is_down(exc):
+        trip_breaker(exc)
+    else:
+        log.error("Redis rejected a command: %s", exc)
+
+
 def reset_breaker() -> None:
     global _open_until
     _open_until = 0.0
@@ -124,7 +140,7 @@ async def _cached(
             await asyncio.sleep(LOCK_WAIT_S)  # someone else is filling it
         log.warning("Waited too long for the cache lock of %s: querying PostgreSQL", key)
     except RedisError as exc:
-        trip_breaker(exc)
+        note_redis_error(exc)
     return await from_database()
 
 

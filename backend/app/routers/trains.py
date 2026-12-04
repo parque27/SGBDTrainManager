@@ -52,7 +52,7 @@ async def trains_search(
     trip_id: Annotated[str | None, Query(description="One run, e.g. from the departures board (FGC trains have no number)")] = None,
     min_delay_s: Annotated[int | None, Query(description="Only trains at least this late (seconds)")] = None,
     limit: Annotated[int, Query(ge=1, le=300)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> dict:
     """Search and filters over the trains running now (`FT.SEARCH idx:trains`), most delayed first.
     "El meu tren": `train_number` or `trip_id`."""

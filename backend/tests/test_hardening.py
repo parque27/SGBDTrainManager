@@ -23,3 +23,45 @@ def test_open_breaker_live_is_503_and_cache_uses_postgres(client):
     assert client.get("/clock").status_code == 503
     r = client.get("/routes")
     assert r.status_code == 200 and r.headers["X-Cache"] == "MISS"
+
+
+def test_bad_search_offset_is_422_and_does_not_cut_redis(client):
+    """Review of #18: /trains/search?offset=2000000 used to answer 503 and open the breaker for everybody."""
+    if client.get("/clock").status_code == 503:
+        import pytest
+
+        pytest.skip("replay not running")
+    assert client.get("/trains/search", params={"offset": 2_000_000}).status_code == 422
+    assert not cache.breaker_open()
+    assert client.get("/clock").status_code == 200
+
+
+def test_live_response_error_is_503_for_that_request_only(client, monkeypatch):
+    from redis.exceptions import ResponseError
+
+    from app.live import trains
+
+    async def rejected(*args, **kwargs):
+        raise ResponseError("OFFSET exceeds maximum")
+
+    if client.get("/clock").status_code == 503:
+        import pytest
+
+        pytest.skip("replay not running")
+    monkeypatch.setattr(trains, "search", rejected)
+    r = client.get("/trains/search")
+    assert r.status_code == 503 and "could not answer" in r.json()["detail"]
+    assert not cache.breaker_open()
+    assert client.get("/clock").status_code == 200
+
+
+def test_rate_limit_rejected_command_does_not_open_the_breaker(client, monkeypatch):
+    from redis.exceptions import ResponseError
+
+    class Rejecting:
+        async def execute_command(self, *args):
+            raise ResponseError("unknown command")
+
+    monkeypatch.setattr(cache, "get_redis", lambda: Rejecting())
+    assert client.portal.call(ratelimit.allow, "test-rejected", 1)
+    assert not cache.breaker_open()
