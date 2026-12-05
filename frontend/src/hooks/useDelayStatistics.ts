@@ -4,6 +4,7 @@ import { getDelaySeries } from '../api/stats'
 import type { DelayFilters, DelaySeries } from '../types/stats'
 import { delayRequest, matchesDelayRequest } from '../utils/delayQuery'
 import { delaySeriesBounds, simulatedDay } from '../utils/delaySeries'
+import { statsMinute } from '../utils/statsSnapshot'
 
 interface DelayResult {
   scope: object
@@ -12,13 +13,13 @@ interface DelayResult {
   retrying?: boolean
 }
 
-export function useDelayStatistics(expanded: boolean, simulatedAt: string | null, cycle: number,
+export function useDelayStatistics(active: boolean, simulatedAt: string | null, epoch: number,
   { service, operator, line }: DelayFilters, bucket: number) {
-  const minute = simulatedAt ? Date.parse(simulatedAt) : NaN
+  const minute = statsMinute(simulatedAt)
   const day = simulatedDay(minute)
-  const enabled = expanded && day !== null
-  const scope = useMemo(() => ({ enabled, day, cycle, request: delayRequest({ service, operator, line }, bucket) }),
-    [enabled, day, cycle, service, operator, line, bucket])
+  const enabled = active && day !== null
+  const scope = useMemo(() => ({ enabled, day, epoch, request: delayRequest({ service, operator, line }, bucket) }),
+    [enabled, day, epoch, service, operator, line, bucket])
   const [result, setResult] = useState<DelayResult>()
   const wake = useRef<(() => void) | null>(null)
   // Preserve the cooldown across filters, folds and reconnects.
@@ -32,13 +33,13 @@ export function useDelayStatistics(expanded: boolean, simulatedAt: string | null
     let timer: number | undefined
     let attemptedMinute: number | undefined
     let retriedMinute: number | undefined
-    let pending: { data: DelaySeries; time: number; waitedAt: number } | undefined
+    let pending: { data: DelaySeries; time: number } | undefined
 
     function schedule() {
       const current = readMinute(scope)
       if (controller.signal.aborted || !Number.isFinite(current)) return
       if (pending) {
-        if (current === pending.waitedAt) return
+        if (current < pending.time) return
         if (current === pending.time) {
           attemptedMinute = current
           setResult({ scope, data: pending.data })
@@ -62,16 +63,20 @@ export function useDelayStatistics(expanded: boolean, simulatedAt: string | null
         const current = readMinute(scope)
         if (controller.signal.aborted || !Number.isFinite(current)) return
         const bounds = delaySeriesBounds(data)
-        if (!bounds || !matchesDelayRequest(data, scope.request) || bounds.end < requested
+        if (!bounds || !Number.isFinite(statsMinute(data.simulated_at)) || !matchesDelayRequest(data, scope.request)
           || !Array.isArray(data.avg_delay) || !Array.isArray(data.max_delay)) {
           throw new Error('Invalid delay series context')
         }
+        if (bounds.end < current) {
+          if (requested === current) throw new Error('Delay series behind the clock')
+          return
+        }
         retry.current = { at: 0, failures: 0 }
-        if (bounds.end > current) {
+        if (bounds.end > current && bounds.day === scope.day) {
           // REST can see the new clock before SSE. Only publish once SSE confirms this minute.
-          pending = { data, time: bounds.end, waitedAt: current }
+          pending = { data, time: bounds.end }
         } else if (bounds.day === scope.day) {
-          attemptedMinute = bounds.end
+          attemptedMinute = current
           setResult({ scope, data })
         }
       } catch (error) {

@@ -22,3 +22,25 @@ export interface DelaySeries {
   avg_delay: DelayPoint[]
   max_delay: DelayPoint[]
 }
+
+export interface Today {
+  simulated_at: string
+  day: string
+  trains_now: number
+  over_15_min_now: number
+  distinct_trains_today: number
+  active_incidents: number
+}
+
+export interface LineDelayNow {
+  operator: string
+  line: string
+  trains: number
+  avg_delay_s: number
+  max_delay_s: number
+}
+
+export interface LinesNow {
+  simulated_at: string
+  lines: LineDelayNow[]
+}

@@ -369,7 +369,7 @@ export default function App() {
             <StatsPanel
               alongsideIncidents={layers.incidents && incidentsExpanded}
               simulatedAt={connected ? clock?.simulated_at ?? null : null}
-              cycle={cycle}
+              epoch={presentationEpoch}
               catalog={catalog}
               onRetryCatalog={retry}
             />
