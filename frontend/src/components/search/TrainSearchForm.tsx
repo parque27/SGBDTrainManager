@@ -5,6 +5,7 @@ import { hasControlCharacters, invalidSearchCharacters, requestErrorMessage } fr
 import { searchTrains, trainRetryWait } from '../../api/trains'
 import type { LivePositions, LiveTrain, TrainSearch } from '../../types/live'
 import type { StationSuggestion, StationTab } from '../../types/network'
+import type { TrainIdentity } from '../../utils/trainIdentity'
 import StationAutocomplete from './StationAutocomplete'
 import TrainSearchResults from './TrainSearchResults'
 
@@ -20,6 +21,7 @@ type SearchMode = keyof typeof modes
 export interface TrainSearchProps {
   positions: LivePositions | null
   cycle: number
+  selection: TrainIdentity | null
   onSelect: (train: LiveTrain) => void
   onSelectStation: (station: StationSuggestion, tab: StationTab) => void
 }
@@ -27,18 +29,25 @@ export interface TrainSearchProps {
 type SearchState =
   | { status: 'idle' | 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; result: TrainSearch; cycle: number }
+  | { status: 'ready'; result: TrainSearch; cycle: number; query: string }
 
-export default function TrainSearchForm({ positions, cycle, onSelect, onSelectStation }: TrainSearchProps) {
+export default function TrainSearchForm({ positions, cycle, selection, onSelect, onSelectStation }: TrainSearchProps) {
   const [mode, setMode] = useState<SearchMode>('train_number')
   const [input, setInput] = useState('')
   const [state, setState] = useState<SearchState>({ status: 'idle' })
+  const [expanded, setExpanded] = useState(true)
   const active = useRef<AbortController | null>(null)
   const retryAt = useRef(0)
 
   useEffect(() => () => active.current?.abort(), [])
 
   const stationMode = mode === 'departures' || mode === 'approaching' ? mode : null
+
+  function clearResults() {
+    active.current?.abort()
+    active.current = null
+    setState({ status: 'idle' })
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -70,7 +79,10 @@ export default function TrainSearchForm({ positions, cycle, onSelect, onSelectSt
     setState({ status: 'loading' })
     try {
       const result = await searchTrains({ [mode]: value, limit: 50 }, request.signal)
-      if (!request.signal.aborted) setState({ status: 'ready', result, cycle })
+      if (!request.signal.aborted) {
+        setExpanded(true)
+        setState({ status: 'ready', result, cycle, query: value })
+      }
     } catch (error) {
       if (request.signal.aborted) return
       const wait = trainRetryWait(error)
@@ -89,8 +101,7 @@ export default function TrainSearchForm({ positions, cycle, onSelect, onSelectSt
           <select
             value={mode}
             onChange={(event) => {
-              active.current?.abort()
-              setState({ status: 'idle' })
+              clearResults()
               setMode(event.target.value as SearchMode)
             }}
             className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm text-app-text"
@@ -126,8 +137,20 @@ export default function TrainSearchForm({ positions, cycle, onSelect, onSelectSt
       </form>
       {state.status === 'loading' && <p role="status" className="mt-2 text-xs text-app-muted">Cercant trens…</p>}
       {state.status === 'error' && <p role="alert" className="mt-2 text-xs text-amber-300">{state.message}</p>}
+      {state.status !== 'idle' && <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        {state.status === 'ready' && state.result.trains.length > 0 && (
+          <button type="button" aria-expanded={expanded} aria-controls="train-search-results"
+            className="rounded-md border border-app-border px-2 py-1 hover:bg-app-surface"
+            onClick={() => setExpanded((open) => !open)}>
+            {expanded ? 'Plegar resultats' : 'Desplegar resultats'}
+          </button>
+        )}
+        <button type="button" className="rounded-md border border-app-border px-2 py-1 hover:bg-app-surface"
+          onClick={clearResults}>Netejar resultats</button>
+      </div>}
       {state.status === 'ready' && (
-        <TrainSearchResults result={state.result} positions={positions} matchesCycle={state.cycle === cycle} onSelect={onSelect} />
+        <TrainSearchResults result={state.result} query={state.query} expanded={expanded}
+          positions={positions} matchesCycle={state.cycle === cycle} selection={selection} onSelect={onSelect} />
       )}
     </section>
   )

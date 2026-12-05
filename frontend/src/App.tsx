@@ -9,6 +9,7 @@ import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
 import StationDetails from './components/details/StationDetails'
 import TrainDetails from './components/details/TrainDetails'
 import TrainReliability from './components/details/TrainReliability'
+import TripDetails from './components/details/TripDetails'
 import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
 import { canKeepTrainMarkers, toTrainGeoJson } from './components/map/trainGeoJson'
@@ -50,6 +51,7 @@ export default function App() {
   const [incidentsExpanded, setIncidentsExpanded] = useState(true)
   const [incidentsTab, setIncidentsTab] = useState<IncidentsTab>('active')
   const [stationSelection, setStationSelection] = useState<StationSelection | null>(null)
+  const [tripSelection, setTripSelection] = useState<string | null>(null)
   const [manualStationCenter, setManualStationCenter] = useState<{ coordinates: [number, number] } | null>(null)
   const [catalogRequested, setCatalogRequested] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
@@ -98,6 +100,7 @@ export default function App() {
 
   function openTrain(identity: TrainIdentity, center: boolean, pendingMarker = false) {
     if (!selected.selectTrain(identity, center, pendingMarker)) return
+    setTripSelection(null)
     setStationSelection(null)
     setManualStationCenter(null)
     setDetailsOpen(true)
@@ -105,9 +108,18 @@ export default function App() {
 
   function openStation(id: string, name: string | null, tab: StationTab, center: boolean) {
     selected.clearSelection()
+    setTripSelection(null)
     setManualStationCenter(null)
     setStationSelection((previous) => ({ id, name, tab, center, revision: (previous?.revision ?? 0) + 1 }))
     setCatalogRequested(true)
+    setDetailsOpen(true)
+  }
+
+  function openTrip(tripId: string) {
+    selected.clearSelection()
+    setStationSelection(null)
+    setManualStationCenter(null)
+    setTripSelection(tripId)
     setDetailsOpen(true)
   }
 
@@ -130,6 +142,7 @@ export default function App() {
 
   function closeDetails() {
     setDetailsOpen(false)
+    setTripSelection(null)
     setStationSelection(null)
     setManualStationCenter(null)
     selected.clearSelection()
@@ -153,7 +166,8 @@ export default function App() {
         <Sidebar
           open={sidebarOpen}
           trainSearch={{
-            positions, cycle, onSelect: (train) => openTrain(train, true),
+            positions, cycle, selection: selected.selection?.cycle === cycle ? selected.selection : null,
+            onSelect: (train) => openTrain(train, true),
             onSelectStation: (suggestion, tab) => openStation(suggestion.station_id, suggestion.name, tab, true),
           }}
           layers={layers}
@@ -243,9 +257,11 @@ export default function App() {
 
             {detailsOpen && (
               <DetailsPanel
-                title={stationSelection ? 'Fitxa de l’estació' : selected.selection ? 'Fitxa del tren' : 'Informació'}
+                title={tripSelection ? 'Fitxa del viatge històric' : stationSelection ? 'Fitxa de l’estació'
+                  : selected.selection ? 'Fitxa del tren' : 'Informació'}
                 onClose={closeDetails}
               >
+                {tripSelection && <TripDetails key={tripSelection} tripId={tripSelection} stations={stations.byId} />}
                 {stationSelection && (station ? (
                   <StationDetails
                     key={stationSelection.revision}
@@ -346,6 +362,7 @@ export default function App() {
                 stationsLoaded={stations.loaded}
                 stationsFailed={Boolean(stations.error)}
                 onTrain={(identity) => openTrain(identity, true)}
+                onTrip={openTrip}
                 onStation={(feature, center) => openStation(feature.properties.station_id, feature.properties.name, 'departures', center)}
               />
             )}

@@ -7,6 +7,10 @@ export function matchesTrain(identity: TrainIdentity, candidate: TrainIdentity) 
     && (identity.trip_id == null || identity.trip_id === candidate.trip_id)
 }
 
+export function matchesKnownTrip(identity: TrainIdentity, candidate: TrainIdentity) {
+  return Boolean(identity.trip_id && identity.trip_id === candidate.trip_id && identity.train_id === candidate.train_id)
+}
+
 export function sameTrainMinute(left?: string | null, right?: string | null) {
   return Boolean(left && right && Date.parse(left) === Date.parse(right))
 }

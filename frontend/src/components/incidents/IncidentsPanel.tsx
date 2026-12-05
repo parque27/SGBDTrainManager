@@ -3,17 +3,17 @@ import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
 import { networkRequestError } from '../../api/network'
 import { decodeHtmlEntities } from '../../utils/htmlEntities'
 import type { ActiveIncidents, DetectedEvents, Incident, IncidentResource, IncidentsTab } from '../../types/events'
-import type { LivePositions } from '../../types/live'
+import type { LivePositions, LiveTrain } from '../../types/live'
 import type { Route, StationFeature } from '../../types/network'
 import {
-  findIncidentStation, findIncidentTrain, formatDetectedDelay, incidentLine, incidentTypeLabel, incidentTypes, summarizeIncidents,
+  detectedLineColor, findDetectedTrain, findIncidentStation, findIncidentTrain, formatDetectedDelay,
+  incidentLine, incidentTrainLocation, incidentTypeLabel, incidentTypes, summarizeIncidents,
 } from '../../utils/incidents'
 import type { IncidentFilter } from '../../utils/incidents'
 import { stationCoordinates } from '../../utils/stations'
 import type { TrainIdentity } from '../../utils/trainIdentity'
 import { formatOperator, formatTrainTime } from '../../utils/trainPresentation'
 import TrainLineBadge from '../details/TrainLineBadge'
-import { toTrainGeoJson } from '../map/trainGeoJson'
 
 const tabs = { active: 'Incidències actives', detected: 'Retards detectats' } as const
 const actionClass = 'rounded-md border border-app-border px-2.5 py-1 text-xs hover:bg-app-surface focus-visible:outline-app-accent'
@@ -24,6 +24,7 @@ interface LocationProps {
   stationsLoaded: boolean
   stationsFailed: boolean
   onTrain: (train: TrainIdentity) => void
+  onTrip: (tripId: string) => void
   onStation: (station: StationFeature, center: boolean) => void
 }
 
@@ -38,24 +39,29 @@ interface Props extends LocationProps {
   detected: IncidentResource<DetectedEvents>
 }
 
-function IncidentLocation({
-  incident, positions, snapshotTrains, stations, stationsLoaded, stationsFailed, onTrain, onStation,
-}: LocationProps & { incident: Incident; snapshotTrains: readonly TrainIdentity[] }) {
-  const hasTrain = Boolean(incident.train_id || incident.trip_id)
-  const train = hasTrain ? findIncidentTrain(incident, snapshotTrains) : undefined
-  const position = train && positions?.features.find(({ properties }) => properties === train)
-  const canLocateTrain = position && toTrainGeoJson([position]).features.length > 0
+function TrainLocation({ train, positions, canIdentify, stale, onTrain }: Pick<LocationProps, 'positions' | 'onTrain'> & {
+  train?: LiveTrain; canIdentify: boolean; stale: boolean
+}) {
+  const status = incidentTrainLocation(train, positions)
+  if (!stale && train && status === 'available') {
+    return <button type="button" className={actionClass} onClick={() => onTrain(train)}>Localitzar tren</button>
+  }
+  return <p>{!canIdentify ? 'La detecció no identifica el viatge del tren.'
+    : stale ? 'Localització en directe no disponible mentre s’actualitza la llista.'
+    : status === 'updating' ? 'Actualitzant les posicions dels trens…'
+    : status === 'no-position' ? 'El tren circula sense una posició disponible.'
+    : 'El tren o viatge no es pot localitzar en aquest minut.'}</p>
+}
+
+function TripAction({ tripId, onTrip }: { tripId: string; onTrip: LocationProps['onTrip'] }) {
+  return <button type="button" className={actionClass} onClick={() => onTrip(tripId)}>Consultar viatge</button>
+}
+
+function StationLocation({ incident, stations, stationsLoaded, stationsFailed, onStation }:
+  Pick<LocationProps, 'stations' | 'stationsLoaded' | 'stationsFailed' | 'onStation'> & { incident: Incident }) {
   const station = findIncidentStation(incident, stations)
-
-  if (!hasTrain && !incident.station_id) return null
-
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-app-muted">
-      {hasTrain && (canLocateTrain
-        ? <button type="button" className={actionClass} onClick={() => onTrain(train)}>Localitzar tren</button>
-        : <p>{!positions ? 'Actualitzant les posicions dels trens…' : position
-          ? 'El tren circula sense una posició disponible.'
-          : 'El tren o viatge no es pot localitzar en aquest minut.'}</p>)}
+    <>
       {station ? (
         <>
           <button type="button" className={actionClass} onClick={() => onStation(station, false)}>Consultar estació</button>
@@ -67,18 +73,20 @@ function IncidentLocation({
         <p>{stationsLoaded ? 'Estació no trobada al catàleg.'
           : stationsFailed ? 'No s’ha pogut carregar el catàleg d’estacions.' : 'Carregant el catàleg d’estacions…'}</p>
       )}
-    </div>
+    </>
   )
 }
 
-function IncidentCard({ incident, routes, location, snapshotTrains }: {
+function IncidentCard({ incident, routes, location, snapshotTrains, stale }: {
   incident: Incident
   routes: readonly Route[]
-  location?: LocationProps
-  snapshotTrains: readonly TrainIdentity[]
+  location: LocationProps
+  snapshotTrains: readonly LiveTrain[]
+  stale: boolean
 }) {
   const line = incidentLine(incident, routes)
-  const stationName = incident.station_name || (location && findIncidentStation(incident, location.stations)?.properties.name)
+  const stationName = incident.station_name || findIncidentStation(incident, location.stations)?.properties.name
+  const hasTrain = Boolean(incident.train_id || incident.trip_id)
   return (
     <li className="rounded-lg border border-app-border bg-app-bg/40 p-3 text-sm [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -94,7 +102,12 @@ function IncidentCard({ incident, routes, location, snapshotTrains }: {
         {incident.train_id && <p>Tren · {incident.train_id}</p>}
         {incident.trip_id && <p>Viatge · {incident.trip_id}</p>}
       </div>
-      {location && <IncidentLocation {...location} incident={incident} snapshotTrains={snapshotTrains} />}
+      {(hasTrain || (!stale && incident.station_id)) && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-app-muted">
+        {hasTrain && <TrainLocation {...location} canIdentify stale={stale}
+          train={stale ? undefined : findIncidentTrain(incident, snapshotTrains)} />}
+        {incident.trip_id && <TripAction tripId={incident.trip_id} onTrip={location.onTrip} />}
+        {!stale && incident.station_id && <StationLocation {...location} incident={incident} />}
+      </div>}
     </li>
   )
 }
@@ -177,7 +190,7 @@ export default function IncidentsPanel({
               <ul className="grid gap-2 xl:grid-cols-2 2xl:grid-cols-3">
                 {activeSummary.incidents.map((incident) => (
                   <IncidentCard key={incident.incident_id} incident={incident} routes={routes}
-                    location={!stale ? location : undefined} snapshotTrains={snapshotTrains} />
+                    location={location} stale={stale} snapshotTrains={snapshotTrains} />
                 ))}
               </ul>
             ))}
@@ -185,19 +198,27 @@ export default function IncidentsPanel({
               <p className="text-sm text-app-muted">Cap retard detectat fins al minut de consulta.</p>
             ) : (
               <ul className="grid gap-2 xl:grid-cols-2 2xl:grid-cols-3">
-                {detected.data.events.map((event) => (
-                  <li key={event.id} className="rounded-lg border border-app-border bg-app-bg/40 p-3 text-sm [overflow-wrap:anywhere]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {event.line && <TrainLineBadge line={event.line} />}
-                      <strong>{formatDetectedDelay(event.delay_s)}</strong>
-                    </div>
-                    {event.train && <p className="text-xs text-app-muted">Tren · {event.train}</p>}
-                    {event.trip && <p className="text-xs text-app-muted">Viatge · {event.trip}</p>}
-                    <p className="mt-1 text-xs text-app-muted">
-                      Detecció · <time dateTime={event.time}>{formatTrainTime(event.time)}</time>
-                    </p>
-                  </li>
-                ))}
+                {detected.data.events.map((event) => {
+                  const train = findDetectedTrain(event, snapshotTrains)
+                  const color = detectedLineColor(event, routes, train)
+                  return (
+                    <li key={event.id} className="rounded-lg border border-app-border bg-app-bg/40 p-3 text-sm [overflow-wrap:anywhere]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {event.line && <TrainLineBadge line={event.line} color={color} />}
+                        <strong>{formatDetectedDelay(event.delay_s)}</strong>
+                      </div>
+                      {event.train && <p className="text-xs text-app-muted">Tren · {event.train}</p>}
+                      {event.trip && <p className="text-xs text-app-muted">Viatge · {event.trip}</p>}
+                      <p className="mt-1 text-xs text-app-muted">
+                        Detecció · <time dateTime={event.time}>{formatTrainTime(event.time)}</time>
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-app-muted">
+                        <TrainLocation {...location} train={train} canIdentify={Boolean(event.trip)} stale={stale} />
+                        {event.trip && <TripAction tripId={event.trip} onTrip={location.onTrip} />}
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             ))}
           </>

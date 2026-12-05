@@ -1,7 +1,8 @@
-import type { ActiveIncidents, Incident, KnownIncidentType } from '../types/events'
-import type { LiveTrain } from '../types/live'
+import type { ActiveIncidents, DetectedEvent, Incident, KnownIncidentType } from '../types/events'
+import type { LivePositions, LiveTrain } from '../types/live'
 import type { Route, StationFeature } from '../types/network'
 import { normalizeRouteColor } from './routeColor.ts'
+import { stationCoordinates } from './stations.ts'
 import { formatDelay } from './trainPresentation.ts'
 
 export const incidentTypes = {
@@ -33,6 +34,31 @@ export function findIncidentTrain<T extends Pick<LiveTrain, 'train_id' | 'trip_i
   const matches = trains.filter((train) => (!train_id || train.train_id === train_id)
     && (!trip_id || train.trip_id === trip_id))
   return matches.length === 1 ? matches[0] : undefined
+}
+
+export function findDetectedTrain(event: DetectedEvent, trains: readonly LiveTrain[]) {
+  // A reused vehicle identifier alone cannot identify the journey of an earlier detection.
+  return event.trip ? findIncidentTrain({ train_id: event.train, trip_id: event.trip }, trains) : undefined
+}
+
+export function incidentTrainLocation(train: LiveTrain | undefined, positions: LivePositions | null) {
+  if (!positions) return 'updating'
+  const feature = train && positions.features.find(({ properties }) => properties === train)
+  if (!feature) return 'absent'
+  return stationCoordinates(feature.geometry) ? 'available' : 'no-position'
+}
+
+export function detectedLineColor({ line, train, trip }: DetectedEvent, routes: readonly Route[], verified?: LiveTrain) {
+  if (!line) return null
+  const operators = new Set([train?.match(/^(renfe|fgc):/)?.[1], trip?.match(/^(renfe|fgc):/)?.[1], verified?.operator]
+    .filter((operator) => operator === 'renfe' || operator === 'fgc'))
+  if (operators.size > 1) return null
+  const [operator] = operators
+  const candidates = routes.filter((route) => route.short_name === line && (!operator || route.operator === operator))
+  const routeOperators = new Set(candidates.map((route) => route.operator))
+  const colors = new Set(candidates.map((route) => normalizeRouteColor(route.color)))
+  if (routeOperators.size !== 1 || colors.size !== 1) return null
+  return [...colors][0]
 }
 
 export function findIncidentStation(

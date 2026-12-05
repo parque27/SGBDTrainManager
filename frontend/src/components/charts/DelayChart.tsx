@@ -1,15 +1,16 @@
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { DotItemDotProps } from 'recharts'
 import { delayMetrics, formatDelayInterval, formatDelayMinutes, formatDelayTime } from '../../utils/delaySeries'
-import type { DelayBucket } from '../../utils/delaySeries'
+import type { DelayBucket, DelayMetric } from '../../utils/delaySeries'
 
 interface DelayChartProps {
   buckets: DelayBucket[]
   end: number
   bucket: number
+  visible: readonly DelayMetric[]
 }
 
-export default function DelayChart({ buckets, end, bucket }: DelayChartProps) {
+export default function DelayChart({ buckets, end, bucket, visible }: DelayChartProps) {
   const first = buckets[0].time
   const singleTime = first === end
   const stride = Math.max(1, Math.ceil(buckets.length / 6))
@@ -46,7 +47,7 @@ export default function DelayChart({ buckets, end, bucket }: DelayChartProps) {
               return (
                 <div className="space-y-1 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs">
                   <p>{formatDelayInterval(point.time, bucket, end)}</p>
-                  {(['average', 'maximum'] as const).map((metric) => (
+                  {visible.map((metric) => (
                     <p key={metric} style={{ color: delayMetrics[metric].color }}>
                       {delayMetrics[metric].label} · {formatDelayMinutes(point[metric])}
                     </p>
@@ -56,9 +57,9 @@ export default function DelayChart({ buckets, end, bucket }: DelayChartProps) {
             }}
           />
           <Legend wrapperStyle={{ fontSize: 12 }} />
-          {Object.entries(delayMetrics).map(([key, { label, color }]) => (
+          {visible.map((key) => (
             <Line
-              key={key} type="linear" dataKey={key} name={label} stroke={color} strokeWidth={2}
+              key={key} type="linear" dataKey={key} name={delayMetrics[key].label} stroke={delayMetrics[key].color} strokeWidth={2}
               connectNulls={false} dot={isolatedDot} activeDot={{ r: 4 }} isAnimationActive={false}
             />
           ))}

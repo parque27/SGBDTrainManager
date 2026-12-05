@@ -43,6 +43,14 @@ export const delayMetrics = {
   maximum: { label: 'Retard màxim', color: '#fbbf24' },
 } as const
 
+export type DelayMetric = keyof typeof delayMetrics
+export const delayMetricKeys = ['average', 'maximum'] as const satisfies readonly DelayMetric[]
+
+export function toggleDelayMetric(visible: readonly DelayMetric[], metric: DelayMetric) {
+  if (visible.length === 1 && visible.includes(metric)) return visible
+  return delayMetricKeys.filter((key) => key === metric ? !visible.includes(key) : visible.includes(key))
+}
+
 export interface DelayBucket {
   time: number
   average: number | null

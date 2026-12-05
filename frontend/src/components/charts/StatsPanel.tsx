@@ -5,7 +5,11 @@ import { useDelayStatistics } from '../../hooks/useDelayStatistics'
 import { serviceLabels, services } from '../../types/filters'
 import type { Service } from '../../types/filters'
 import type { DelayPeriod, StatsOperator } from '../../types/stats'
-import { delayMetrics, formatDelayDate, formatDelayInterval, formatDelayMinutes, formatDelayTime, visibleDelaySeries } from '../../utils/delaySeries'
+import {
+  delayMetricKeys, delayMetrics, formatDelayDate, formatDelayInterval, formatDelayMinutes, formatDelayTime, toggleDelayMetric,
+  visibleDelaySeries,
+} from '../../utils/delaySeries'
+import type { DelayMetric } from '../../utils/delaySeries'
 import { groupCommercialLines } from '../../utils/routeCatalog'
 import type { CommercialLine, RouteCatalog } from '../../utils/routeCatalog'
 import { formatOperator } from '../../utils/trainPresentation'
@@ -43,6 +47,7 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, cycle, cat
   const [lineKey, setLineKey] = useState('')
   const [period, setPeriod] = useState<DelayPeriod>('day')
   const [bucket, setBucket] = useState(15)
+  const [visibleMetrics, setVisibleMetrics] = useState<readonly DelayMetric[]>(delayMetricKeys)
   const lines = useMemo(() => availableLines(catalog, service, operator), [catalog, service, operator])
   const line = lines.find(({ key }) => key === lineKey)
   const appliedOperator = operators.find((value) => value === (line?.operator ?? operator))
@@ -123,6 +128,16 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, cycle, cat
               </select>
             </label>
           </div>
+          <div role="group" aria-label="Sèries visibles" className="mt-3 flex flex-wrap gap-2 text-xs">
+            {delayMetricKeys.map((metric) => (
+              <button type="button" key={metric} aria-pressed={visibleMetrics.includes(metric)}
+                disabled={visibleMetrics.length === 1 && visibleMetrics.includes(metric)}
+                className="rounded-md border border-app-border px-2.5 py-1 text-app-muted hover:bg-app-surface aria-pressed:bg-app-surface aria-pressed:text-app-text"
+                onClick={() => setVisibleMetrics((visible) => toggleDelayMetric(visible, metric))}>
+                {delayMetrics[metric].label}
+              </button>
+            ))}
+          </div>
           {catalog.status === 'loading' && <p className="mt-2 text-xs text-app-muted">Carregant el catàleg de línies…</p>}
           {catalog.status === 'error' && <button type="button" className="mt-2 text-xs text-amber-300 underline"
             onClick={onRetryCatalog}>Reintentar la càrrega del catàleg de línies</button>}
@@ -134,11 +149,11 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, cycle, cat
             </p>
             {latestBucket ? <>
               <p className="text-xs text-app-muted">
-                {differentIntervals ? 'Últims intervals amb dades' :
+                Resum de les dades rebudes · {differentIntervals ? 'Últims intervals amb dades' :
                   `Últim interval amb dades · ${formatDelayInterval(latestBucket.time, view.bucket, view.end)}`}
               </p>
               <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                {(['average', 'maximum'] as const).map((metric) => {
+                {delayMetricKeys.map((metric) => {
                   const point = view.latest[metric]
                   return <div key={metric}>
                     <dt className="text-xs text-app-muted">
@@ -151,8 +166,13 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, cycle, cat
                   </div>
                 })}
               </dl>
-              <DelayChart buckets={view.buckets} end={view.end} bucket={view.bucket} />
-            </> : <p className="py-3 text-sm text-app-muted">No hi ha dades de retard per als filtres i el període seleccionats.</p>}
+            </> : null}
+            {visibleMetrics.filter((metric) => !view.latest[metric]).map((metric) => (
+              <p key={metric} role="status" className="text-sm text-app-muted">{delayMetrics[metric].label} sense dades per als filtres i el període seleccionats.</p>
+            ))}
+            {visibleMetrics.some((metric) => view.latest[metric]) && (
+              <DelayChart buckets={view.buckets} end={view.end} bucket={view.bucket} visible={visibleMetrics} />
+            )}
             <p className="text-xs text-app-muted">
               El retard mitjà resumeix les dades de cada interval.{!line && ' Si hi ha diverses línies, és la mitjana de les seves mitjanes.'}
               {' '}El retard màxim és el valor més alt registrat dins de l’interval. Els valors negatius indiquen avançaments.
