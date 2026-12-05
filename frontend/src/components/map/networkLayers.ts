@@ -4,7 +4,7 @@ import type { StationGeoJson, TrackGeoJson } from '../../types/network'
 export const TRACKS = 'rail-tracks'
 export const STATIONS = 'rail-stations'
 export const STATION_NAMES = 'rail-station-names'
-const SELECTED_STATION = 'selected-rail-station'
+export const SELECTED_STATION = 'selected-rail-station'
 
 export const emptyTracks: TrackGeoJson = { type: 'FeatureCollection', features: [] }
 
@@ -13,7 +13,6 @@ export function addNetworkLayers(map: Map) {
   map.addLayer({
     id: TRACKS, type: 'line', source: TRACKS, layout: { visibility: 'none' },
     paint: {
-      'line-color': '#a1a1aa',
       'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.9, 15, 2],
       'line-opacity': 0.7,
     },
@@ -22,15 +21,13 @@ export function addNetworkLayers(map: Map) {
   map.addLayer({
     id: STATIONS, type: 'circle', source: STATIONS,
     paint: {
-      'circle-color': '#101b26',
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2, 10, 3.5, 16, 5],
       'circle-stroke-width': 1.5,
-      'circle-stroke-color': '#e2e8f0',
     },
   })
   map.addLayer({
     id: SELECTED_STATION, type: 'circle', source: STATIONS,
-    paint: { 'circle-radius': 8, 'circle-opacity': 0, 'circle-stroke-color': '#fbbf24', 'circle-stroke-width': 2 },
+    paint: { 'circle-radius': 8, 'circle-opacity': 0, 'circle-stroke-width': 2 },
   })
   map.addLayer({
     id: STATION_NAMES, type: 'symbol', source: STATIONS, minzoom: 11,
@@ -42,7 +39,7 @@ export function addNetworkLayers(map: Map) {
       'text-offset': [0, 0.65],
       'text-padding': 4,
     },
-    paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#0f172a', 'text-halo-width': 1.5 },
+    paint: { 'text-halo-width': 1.5 },
   })
 }
 

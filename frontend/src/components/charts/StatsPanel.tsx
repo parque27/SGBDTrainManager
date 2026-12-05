@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ChartNoAxesCombined, ChevronDown, ChevronUp } from 'lucide-react'
+import { ChartNoAxesCombined } from 'lucide-react'
 import type { RouteCatalog } from '../../utils/routeCatalog'
 import DelayEvolution from './DelayEvolution'
 import type { EvolutionFilters } from './DelayEvolution'
 import DailySummary from './DailySummary'
 import LineRankings from './LineRankings'
+import PanelHeading from '../layout/PanelHeading'
+import type { PanelControls } from '../layout/PanelHeading'
 
 const tabs = [
   { id: 'summary', label: 'Resum del dia' },
@@ -15,16 +17,17 @@ const tabs = [
 
 type StatsTab = typeof tabs[number]['id']
 
-interface StatsPanelProps {
+interface StatsPanelProps extends PanelControls {
   alongsideIncidents: boolean
+  requested: boolean
   simulatedAt: string | null
   epoch: number
   catalog: RouteCatalog
   onRetryCatalog: () => void
 }
 
-export default function StatsPanel({ alongsideIncidents, simulatedAt, epoch, catalog, onRetryCatalog }: StatsPanelProps) {
-  const [expanded, setExpanded] = useState(false)
+export default function StatsPanel({ alongsideIncidents, requested, simulatedAt, epoch, catalog, onRetryCatalog, ...controls }: StatsPanelProps) {
+  const { expanded, maximized, covered } = controls
   const [tab, setTab] = useState<StatsTab>('summary')
   const [filters, setFilters] = useState<EvolutionFilters>({ service: '', operator: '', lineKey: '' })
 
@@ -46,19 +49,9 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, epoch, cat
   }
 
   return (
-    <section aria-labelledby="stats-title" className={`flex shrink-0 flex-col border-t border-app-border bg-app-panel ${alongsideIncidents ? 'max-h-[37dvh]' : 'max-h-[48dvh]'}`}>
-      <h2 id="stats-title" className="shrink-0">
-        <button
-          type="button" onClick={() => setExpanded((open) => !open)} aria-expanded={expanded} aria-controls="stats-content"
-          className="flex w-full items-center justify-between gap-3 px-4 py-3 hover:bg-app-surface"
-        >
-          <span className="flex items-center gap-3 text-left text-sm font-semibold">
-            <ChartNoAxesCombined size={18} className="shrink-0 text-app-accent" />
-            Estadístiques
-          </span>
-          {expanded ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </button>
-      </h2>
+    <section aria-labelledby="stats-title" data-maximized={maximized} inert={covered}
+      className={`workspace-panel flex shrink-0 flex-col border-t border-app-border bg-app-panel ${covered ? 'invisible' : ''} ${alongsideIncidents ? 'max-h-[36dvh]' : 'max-h-[47dvh]'}`}>
+      <PanelHeading id="stats" label="Estadístiques" icon={<ChartNoAxesCombined size={17} aria-hidden="true" className="shrink-0 text-app-accent" />} {...controls} />
       <div id="stats-content" hidden={!expanded} className="min-h-0 overflow-auto border-t border-app-border">
         <div role="tablist" aria-label="Estadístiques" className="flex flex-wrap gap-x-3 border-b border-app-border px-4">
           {tabs.map(({ id, label }, index) => (
@@ -71,13 +64,15 @@ export default function StatsPanel({ alongsideIncidents, simulatedAt, epoch, cat
           ))}
         </div>
         {tabs.map(({ id }) => {
-          const active = expanded && tab === id
+          const active = requested && tab === id
+          const enabled = expanded && tab === id
+          const suspended = covered || !expanded
           return (
             <div key={id} id={`stats-pane-${id}`} role="tabpanel" aria-labelledby={`stats-tab-${id}`}
-              hidden={!active} tabIndex={0} className="px-4 py-3 focus-visible:outline-app-accent">
-              {id === 'summary' && <DailySummary {...{ active, simulatedAt, epoch }} />}
-              {id === 'evolution' && <DelayEvolution {...{ active, simulatedAt, epoch, catalog, onRetryCatalog, filters }} onFilters={setFilters} />}
-              {id === 'ranking' && <LineRankings {...{ active, simulatedAt, epoch, catalog }} onEvolution={(line) => {
+              hidden={!enabled} tabIndex={0} className="px-4 py-3 focus-visible:outline-app-accent">
+              {id === 'summary' && <DailySummary {...{ active, enabled, suspended, simulatedAt, epoch }} />}
+              {id === 'evolution' && <DelayEvolution {...{ active, enabled, suspended, simulatedAt, epoch, catalog, onRetryCatalog, filters }} onFilters={setFilters} />}
+              {id === 'ranking' && <LineRankings {...{ active, enabled, suspended, simulatedAt, epoch, catalog }} onEvolution={(line) => {
                 setFilters({ service: '', ...line })
                 selectTab('evolution')
               }} />}

@@ -14,7 +14,7 @@ interface DelayResult {
 }
 
 export function useDelayStatistics(active: boolean, simulatedAt: string | null, epoch: number,
-  { service, operator, line }: DelayFilters, bucket: number) {
+  { service, operator, line }: DelayFilters, bucket: number, suspended = false) {
   const minute = statsMinute(simulatedAt)
   const day = simulatedDay(minute)
   const enabled = active && day !== null
@@ -25,6 +25,8 @@ export function useDelayStatistics(active: boolean, simulatedAt: string | null, 
   // Preserve the cooldown across filters, folds and reconnects.
   const retry = useRef({ at: 0, failures: 0 })
   const readMinute = useEffectEvent((requestScope: typeof scope) => requestScope === scope ? minute : NaN)
+
+  const isSuspended = useEffectEvent(() => suspended)
 
   useEffect(() => {
     if (!scope.enabled) return
@@ -37,7 +39,7 @@ export function useDelayStatistics(active: boolean, simulatedAt: string | null, 
 
     function schedule() {
       const current = readMinute(scope)
-      if (controller.signal.aborted || !Number.isFinite(current)) return
+      if (isSuspended() || controller.signal.aborted || !Number.isFinite(current)) return
       if (pending) {
         if (current < pending.time) return
         if (current === pending.time) {
@@ -55,7 +57,7 @@ export function useDelayStatistics(active: boolean, simulatedAt: string | null, 
 
     async function refresh() {
       const requested = readMinute(scope)
-      if (controller.signal.aborted || !Number.isFinite(requested) || requested === attemptedMinute) return
+      if (isSuspended() || controller.signal.aborted || !Number.isFinite(requested) || requested === attemptedMinute) return
       attemptedMinute = requested
       inFlight = true
       try {
@@ -107,7 +109,7 @@ export function useDelayStatistics(active: boolean, simulatedAt: string | null, 
     }
   }, [scope])
 
-  useEffect(() => { wake.current?.() }, [minute])
+  useEffect(() => { wake.current?.() }, [minute, suspended])
 
   const current = result?.scope === scope ? result : undefined
   const data = current?.data

@@ -18,7 +18,7 @@ interface SnapshotResult<T> {
 
 export function useStatsSnapshot<T extends Snapshot>(
   active: boolean, simulatedAt: string | null, epoch: number,
-  load: (signal: AbortSignal) => Promise<T>, validate: (data: T) => boolean,
+  load: (signal: AbortSignal) => Promise<T>, validate: (data: T) => boolean, suspended = false,
 ) {
   const minute = statsMinute(simulatedAt)
   const day = active ? simulatedDay(minute) : null
@@ -27,6 +27,8 @@ export function useStatsSnapshot<T extends Snapshot>(
   const wake = useRef<(() => void) | null>(null)
   const retryAt = useRef(0)
   const readMinute = useEffectEvent((requestScope: typeof scope) => requestScope === scope ? minute : NaN)
+
+  const isSuspended = useEffectEvent(() => suspended)
 
   useEffect(() => {
     if (!scope.day) return
@@ -46,7 +48,7 @@ export function useStatsSnapshot<T extends Snapshot>(
 
     function schedule() {
       const current = readMinute(scope)
-      if (signal.aborted || !Number.isFinite(current)) return
+      if (isSuspended() || signal.aborted || !Number.isFinite(current)) return
       if (pending) {
         if (pending.timestamp > current) return
         if (pending.timestamp === current) {
@@ -64,7 +66,7 @@ export function useStatsSnapshot<T extends Snapshot>(
 
     async function refresh() {
       const requested = readMinute(scope)
-      if (signal.aborted || !Number.isFinite(requested) || requested === attemptedMinute) return
+      if (isSuspended() || signal.aborted || !Number.isFinite(requested) || requested === attemptedMinute) return
       attemptedMinute = requested
       inFlight = true
       try {
@@ -118,7 +120,7 @@ export function useStatsSnapshot<T extends Snapshot>(
     }
   }, [scope, load, validate])
 
-  useEffect(() => { wake.current?.() }, [minute])
+  useEffect(() => { wake.current?.() }, [minute, suspended])
 
   const current = result?.scope === scope ? result : undefined
   return {

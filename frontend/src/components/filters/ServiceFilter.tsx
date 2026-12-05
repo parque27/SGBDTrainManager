@@ -28,7 +28,7 @@ export default function ServiceFilter({ selection, onChange }: ServiceFilterProp
             type="checkbox"
             checked={isSelected(selection, service)}
             onChange={(event) => onChange(updateSelection(selection, services, [service], event.target.checked))}
-            className="h-4 w-4 accent-sky-500"
+            className="h-4 w-4 accent-app-accent"
           />
           {serviceLabels[service]}
         </label>

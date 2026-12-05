@@ -16,7 +16,7 @@ function TripRequestStatus({ error, waiting, missing, retry, loading }: {
   if (!error) return <p role="status" className="text-sm text-app-muted">{loading}</p>
   return (
     <div className="space-y-1 text-sm">
-      <p role="status" className="text-amber-300">{tripRequestError(error)}</p>
+      <p role="status" className="text-app-warning">{tripRequestError(error)}</p>
       {!missing && <button type="button" className="underline disabled:opacity-60" disabled={waiting} onClick={retry}>
         {waiting ? 'Espera abans de reintentar…' : 'Reintentar'}
       </button>}
@@ -50,9 +50,9 @@ function TripDelaysSection({ tripId }: { tripId: string }) {
 function TripStopDetails({ stop, stationName }: { stop: TripStop; stationName?: string | null }) {
   const status = tripStopStatus(stop)
   return (
-    <li className="space-y-1 rounded-lg border border-app-border px-2.5 py-2">
+    <li className="space-y-1 rounded-lg border border-app-border bg-app-bg px-2.5 py-2">
       <h4 className="text-sm font-medium">{stop.station_name || stationName || stop.station_id || 'Estació desconeguda'}</h4>
-      <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs">
+      <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs tabular-nums">
         <div><dt className="text-app-muted">Arribada prevista</dt><dd>{formatTrainTime(stop.arrival_time)}</dd></div>
         <div><dt className="text-app-muted">Sortida prevista</dt><dd>{formatTrainTime(stop.departure_time)}</dd></div>
         <div><dt className="text-app-muted">Arribada observada</dt><dd>{formatTrainTime(stop.observed_arrival)}</dd></div>

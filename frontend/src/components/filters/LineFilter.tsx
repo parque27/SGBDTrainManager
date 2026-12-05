@@ -31,7 +31,7 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
   const allSelected = selectedCount === group.lines.length
 
   return (
-    <div className="rounded border border-app-border">
+    <div className="rounded-lg border border-app-border bg-app-surface/40">
       <div className="flex items-center gap-2 px-2">
         <input
           type="checkbox"
@@ -39,7 +39,7 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
           ref={(input) => { if (input) input.indeterminate = selectedCount > 0 && !allSelected }}
           checked={allSelected}
           onChange={(event) => onToggle(group.lines.map((line) => line.key), event.target.checked)}
-          className="h-4 w-4 shrink-0 accent-sky-500"
+          className="h-4 w-4 shrink-0 accent-app-accent"
         />
         <button
           type="button"
@@ -49,7 +49,7 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
           className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-sm hover:text-app-accent"
         >
           <span className="flex-1">{label}</span>
-          <span className="text-xs tabular-nums text-app-muted">{selectedCount}/{group.lines.length}</span>
+          <span className="rounded bg-app-bg px-1.5 py-0.5 text-xs tabular-nums text-app-muted">{selectedCount}/{group.lines.length}</span>
           <ChevronRight size={14} className={collapsed ? '' : 'rotate-90'} aria-hidden="true" />
         </button>
       </div>
@@ -64,7 +64,7 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
                 type="checkbox"
                 checked={isSelected(selection, line.key)}
                 onChange={(event) => onToggle([line.key], event.target.checked)}
-                className="h-4 w-4 shrink-0 accent-sky-500"
+                className="h-4 w-4 shrink-0 accent-app-accent"
               />
               <span
                 aria-hidden="true"
@@ -96,7 +96,7 @@ function LineOptions({
 
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2 focus-within:ring-1 focus-within:ring-app-accent">
+      <label className="flex items-center gap-2 rounded-lg border border-app-control bg-app-bg px-3 py-2 focus-within:ring-1 focus-within:ring-app-accent">
         <Search size={16} className="shrink-0 text-app-muted" aria-hidden="true" />
         <input
           type="search"
@@ -134,7 +134,7 @@ function LineOptions({
 export default function LineFilter({ catalog, selection, onChange, onRetry }: LineFilterProps) {
   return (
     <section aria-labelledby="line-filter-title">
-      <h3 id="line-filter-title" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+      <h3 id="line-filter-title" className="mb-2 flex items-center gap-2 text-sm font-semibold">
         <Route size={16} className="text-app-muted" aria-hidden="true" />
         Línies ferroviàries
       </h3>
@@ -146,7 +146,7 @@ export default function LineFilter({ catalog, selection, onChange, onRetry }: Li
       )}
       {catalog.status === 'error' && (
         <div className="space-y-2 rounded-lg border border-app-border p-3 text-xs">
-          <p role="status" className="text-amber-300">No s’ha pogut carregar el catàleg de línies.</p>
+          <p role="status" className="text-app-warning">No s’ha pogut carregar el catàleg de línies.</p>
           <button type="button" onClick={onRetry} className="text-app-accent underline">
             Reintenta carregar les línies
           </button>

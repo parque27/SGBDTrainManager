@@ -13,8 +13,10 @@ import { statsSelectClass, StatsStatus } from './StatsStatus'
 
 const sortLabels = { avg_delay_s: 'Retard mitjà', max_delay_s: 'Retard màxim', trains: 'Nombre de trens' }
 
-export default function LineRankings({ active, simulatedAt, epoch, catalog, onEvolution }: {
+export default function LineRankings({ active, enabled, suspended, simulatedAt, epoch, catalog, onEvolution }: {
   active: boolean
+  enabled: boolean
+  suspended: boolean
   simulatedAt: string | null
   epoch: number
   catalog: RouteCatalog
@@ -22,11 +24,11 @@ export default function LineRankings({ active, simulatedAt, epoch, catalog, onEv
 }) {
   const [operator, setOperator] = useState('')
   const [order, setOrder] = useState<LinesSort>('avg_delay_s')
-  const result = useStatsSnapshot(active, simulatedAt, epoch, getStatsLines, validLines)
+  const result = useStatsSnapshot(active, simulatedAt, epoch, getStatsLines, validLines, suspended)
   const { data } = result
   const rows = useMemo(() => rankedLines(data?.lines ?? [], operator, order), [data, operator, order])
 
-  if (!active) return null
+  if (!enabled) return null
 
   return (
     <div className="space-y-2">
@@ -50,8 +52,8 @@ export default function LineRankings({ active, simulatedAt, epoch, catalog, onEv
             : 'Cap línia amb dades de retard per a l’operador seleccionat.'}
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-left text-sm tabular-nums" aria-label="Classificació de línies">
+        <div className="ranking-scroll overflow-auto rounded-lg border border-app-border">
+          <table className="ranking-table w-full whitespace-nowrap text-left text-sm tabular-nums" aria-label="Classificació de línies">
             <thead className="border-b border-app-border text-xs text-app-muted">
               <tr>
                 <th scope="col" className="px-2 py-2"><span className="sr-only">Posició</span>#</th>
@@ -67,7 +69,7 @@ export default function LineRankings({ active, simulatedAt, epoch, catalog, onEv
               {rows.map((row, index) => {
                 const { color, evolution } = lineCatalogInfo(catalog.status === 'ready' ? catalog.routes : [], row)
                 return (
-                  <tr key={JSON.stringify([row.operator, row.line])}>
+                  <tr className="even:bg-app-surface/35 hover:bg-app-surface" key={JSON.stringify([row.operator, row.line])}>
                     <td className="px-2 py-1 text-app-muted">{index + 1}</td>
                     <th scope="row" className="px-2 py-1"><TrainLineBadge line={row.line} color={color} /></th>
                     <td className="px-2 py-1">{formatOperator(row.operator)}</td>

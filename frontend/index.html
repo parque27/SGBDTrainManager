@@ -1,12 +1,26 @@
 <!doctype html>
-<html lang="ca">
+<html lang="ca" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0"
     />
-    <title>OCEMT | Train Manager</title>
+    <title>OCEMT · Monitoratge ferroviari</title>
+    <link rel="icon" href="/ocemt.svg" type="image/svg+xml" />
+    <script>
+      // Resolve the preference before the stylesheet and application are loaded.
+      try {
+        const preference = localStorage.getItem('ocemt-theme')
+        if (preference === 'light' || preference === 'system') {
+          document.documentElement.dataset.themePreference = preference
+          document.documentElement.dataset.theme = preference === 'light'
+            || matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+        }
+      } catch {
+        // Storage can be disabled. The initial dark theme still works.
+      }
+    </script>
   </head>
 
   <body>

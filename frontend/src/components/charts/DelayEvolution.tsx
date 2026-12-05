@@ -39,6 +39,8 @@ export interface EvolutionFilters {
 
 interface DelayEvolutionProps {
   active: boolean
+  enabled: boolean
+  suspended: boolean
   simulatedAt: string | null
   epoch: number
   catalog: RouteCatalog
@@ -48,7 +50,7 @@ interface DelayEvolutionProps {
 }
 
 export default function DelayEvolution({
-  active, simulatedAt, epoch, catalog, onRetryCatalog, filters, onFilters,
+  active, enabled, suspended, simulatedAt, epoch, catalog, onRetryCatalog, filters, onFilters,
 }: DelayEvolutionProps) {
   const { service, operator, lineKey } = filters
   const [period, setPeriod] = useState<DelayPeriod>('day')
@@ -59,7 +61,7 @@ export default function DelayEvolution({
   const appliedOperator = operators.find((value) => value === (line?.operator ?? operator))
   const { data, error, retrying, stale } = useDelayStatistics(active, simulatedAt, epoch, {
     service: service || undefined, operator: appliedOperator, line: line?.name,
-  }, bucket)
+  }, bucket, suspended)
   const view = useMemo(() => data ? visibleDelaySeries(data, period) : null, [data, period])
 
   function updateFilters(nextService: Service | '', nextOperator: StatsOperator | '') {
@@ -80,7 +82,7 @@ export default function DelayEvolution({
     : !view ? 'Carregant les estadístiques…'
     : stale ? 'Dades desactualitzades. Actualitzant…' : null
 
-  if (!active) return null
+  if (!enabled) return null
 
   return (
     <>
@@ -132,9 +134,9 @@ export default function DelayEvolution({
         ))}
       </div>
       {catalog.status === 'loading' && <p className="mt-2 text-xs text-app-muted">Carregant el catàleg de línies…</p>}
-      {catalog.status === 'error' && <button type="button" className="mt-2 text-xs text-amber-300 underline"
+      {catalog.status === 'error' && <button type="button" className="mt-2 text-xs text-app-warning underline"
         onClick={onRetryCatalog}>Reintentar la càrrega del catàleg de línies</button>}
-      {status && <p role="status" className={`mt-2 text-sm ${error ? 'text-amber-300' : 'text-app-muted'}`}>{status}</p>}
+      {status && <p role="status" className={`mt-2 text-sm ${error ? 'text-app-warning' : 'text-app-muted'}`}>{status}</p>}
       {view && <div className="mt-3 space-y-2">
         <p className="text-xs text-app-muted">
           Consulta del {formatDelayDate(view.end)} · Període {formatDelayTime(view.start)}–{formatDelayTime(view.end)} (hora de Barcelona)

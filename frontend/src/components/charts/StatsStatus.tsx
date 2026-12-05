@@ -24,13 +24,13 @@ export function StatsStatus({ connected, data, error, retrying, waitingForClock,
   return (
     <>
       {data && (
-        <p data-stale={stale} className={`text-xs ${stale ? 'text-amber-300' : 'text-app-muted'}`}>
+        <p data-stale={stale} className={`text-xs ${stale ? 'text-app-warning' : 'text-app-muted'}`}>
           {stale ? 'Dades desactualitzades · ' : 'Minut de referència · '}
           <time dateTime={data.simulated_at}>{formatDelayDate(Date.parse(data.simulated_at))}</time>
           {' · Hora de Barcelona'}
         </p>
       )}
-      {message && <p role="status" className={`text-sm ${error ? 'text-amber-300' : 'text-app-muted'}`}>
+      {message && <p role="status" className={`text-sm ${error ? 'text-app-warning' : 'text-app-muted'}`}>
         {message}{Boolean(error && retrying) && ' Es tornarà a provar després de l’espera.'}
       </p>}
     </>

@@ -20,13 +20,13 @@ export default function TrainSearchResults({ result, expanded, query, positions,
   const future = simulated_at && positions && Date.parse(simulated_at) > Date.parse(positions.simulated_at)
   return (
     <div className="mt-3 space-y-2 text-xs">
-      <div role="status" className="text-app-muted">
+      <div role="status" className="rounded-md bg-app-panel p-2 text-app-muted">
         <p className="break-all">Consulta · {query}</p>
         <p>{total === 1 ? '1 coincidència' : `${total} coincidències`}{total > trains.length && ` · ${trains.length} mostrades`}</p>
         <p>Minut de la cerca · {formatTrainTime(simulated_at)}</p>
         {total === 0 && <p className="mt-1">No s’ha trobat cap tren.</p>}
         {trains.length > 0 && (!matchesCycle
-          ? <p className="mt-1 text-amber-300">La simulació ha retrocedit. Torna a fer la cerca.</p>
+          ? <p className="mt-1 text-app-warning">La simulació ha retrocedit. Torna a fer la cerca.</p>
           : (!positions || future) && <p className="mt-1">Esperant el snapshot actual per seleccionar un tren…</p>)}
       </div>
       {trains.length > 0 && (
@@ -44,8 +44,8 @@ export default function TrainSearchResults({ result, expanded, query, positions,
                   disabled={!available}
                   aria-current={selected ? 'true' : undefined}
                   onClick={() => onSelect(train)}
-                  className={`w-full space-y-1 rounded-lg border bg-app-bg p-2 text-left hover:bg-app-surface disabled:opacity-65
-                    ${selected ? 'border-app-accent' : 'border-app-border'}`}
+                  className={`w-full space-y-1 rounded-lg border p-2 text-left hover:bg-app-surface disabled:opacity-65
+                    ${selected ? 'border-app-accent bg-app-accent/10' : 'border-app-border bg-app-bg'}`}
                 >
                   <span className="flex flex-wrap items-center gap-1">
                     <TrainLineBadge line={train.line} color={train.color} />
@@ -55,7 +55,7 @@ export default function TrainSearchResults({ result, expanded, query, positions,
                   <span className="block text-app-muted">{formatOperator(train.operator)} · {formatDelay(train.delay_s)}</span>
                   <span className="block text-app-muted">{formatMovement(train.movement)}</span>
                   {matchesCycle && positions && !future && !available && (
-                    <span className="block text-amber-300">No circula al minut actual.</span>
+                    <span className="block text-app-warning">No circula al minut actual.</span>
                   )}
                 </button>
               </li>

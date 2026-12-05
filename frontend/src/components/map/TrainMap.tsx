@@ -2,9 +2,13 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { Map, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl'
 import type { GeoJSONSource, MapSourceDataEvent } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { LoaderCircle, MapPin, AlertTriangle } from 'lucide-react'
+import { LoaderCircle, LocateFixed, AlertTriangle } from 'lucide-react'
 
 import 'maplibre-gl/dist/maplibre-gl.css'
+import type { ColorTheme } from '../../hooks/useTheme'
+import { paintMapTheme, prioritizeCities } from './mapTheme'
+import { registerTrainImages, TRAIN_SOURCE, trainSymbolLayer } from './trainSymbols'
+import MapLegend from './MapLegend'
 import { canKeepTrainMarkers } from './trainGeoJson'
 import type { TrainPresentation } from './trainGeoJson'
 import type { TrailGeoJson, TrainCoordinates } from './trailGeoJson'
@@ -26,11 +30,12 @@ import { addNetworkLayers, emptyTracks, highlightStation, STATIONS, STATION_NAME
 setWorkerUrl(mapWorkerUrl)
 
 const MAP_LOAD_TIMEOUT_MS = 20_000
-const TRAIN_SOURCE = 'live-trains'
 const SELECTED_LAYER = 'selected-live-train'
 const TRAIL_SOURCE = 'live-train-trail'
 
 interface TrainMapProps {
+  theme: ColorTheme
+  covered: boolean
   presentation: TrainPresentation
   onPresented: (presentation: TrainPresentation) => void
   trail: TrailGeoJson
@@ -49,14 +54,15 @@ interface TrainMapProps {
 }
 
 export default function TrainMap({
-  presentation, onPresented, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
+  theme, covered, presentation, onPresented, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
   tracksVisible, stationsVisible, stations, selectedStationId, stationCenter, onSelectStation,
 }: TrainMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const submitted = useRef<TrainPresentation | null>(null)
   const cancelPresentation = useRef<(() => void) | null>(null)
-  const markersMasked = useRef(false)
+  const markersMasked = useRef(true)
+  const retryStyle = useRef<(() => void) | null>(null)
   const handledCenter = useRef<TrainMapProps['centerRequest']>(null)
 
   const handledStationCenter = useRef<TrainMapProps['stationCenter']>(null)
@@ -67,7 +73,7 @@ export default function TrainMap({
   const showTracks = bbox !== null
 
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null)
 
   const syncPresentation = useEffectEvent((map: Map | null) => {
     const source = map?.getSource<GeoJSONSource>(TRAIN_SOURCE)
@@ -77,8 +83,7 @@ export default function TrainMap({
     function maskMarkers(map: Map, masked: boolean) {
       if (markersMasked.current === masked) return
       markersMasked.current = masked
-      map.setPaintProperty(TRAIN_SOURCE, 'circle-opacity', masked ? 0 : 1)
-      map.setPaintProperty(TRAIN_SOURCE, 'circle-stroke-opacity', masked ? 0 : 1)
+      map.setPaintProperty(TRAIN_SOURCE, 'icon-opacity', masked ? 0 : 1)
       map.setPaintProperty(SELECTED_LAYER, 'circle-stroke-opacity', masked ? 0 : 1)
     }
 
@@ -95,7 +100,7 @@ export default function TrainMap({
     }
 
     function onRender() {
-      if (!map?.isSourceLoaded(TRAIN_SOURCE)) return
+      if (map?.getSource(TRAIN_SOURCE) !== source || !map?.isSourceLoaded(TRAIN_SOURCE)) return
       if (markersMasked.current && presentation.trains.features.length) {
         maskMarkers(map, false)
         return // The opacity change takes effect on the following render.
@@ -115,7 +120,7 @@ export default function TrainMap({
     // MapLibre 6 can coalesce setData calls and resolves the promise when its queue drains.
     // A final content event also distinguishes a successful worker update from an error.
     void source.setData(presentation.trains).then(() => {
-      if (!active || !contentApplied) return
+      if (!active || !contentApplied || map.getSource(TRAIN_SOURCE) !== source) return
       map.on('render', onRender)
       map.triggerRepaint()
     })
@@ -203,32 +208,27 @@ export default function TrainMap({
   })
   const notifyManualPan = useEffectEvent(() => onManualPan())
   const initialLayers = useEffectEvent((map: Map) => {
+    prioritizeCities(map)
     addNetworkLayers(map)
     updateTrackLayer(map, trackData, showTracks)
     updateStationLayers(map, stations, stationsVisible)
     highlightStation(map, selectedStationId)
     map.addSource(TRAIL_SOURCE, { type: 'geojson', data: trail })
-    map.addLayer({
-      id: TRAIL_SOURCE,
-      type: 'line',
-      source: TRAIL_SOURCE,
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': 0.9, 'line-dasharray': [2, 1.5] },
-    })
+    for (const outline of [true, false]) {
+      map.addLayer({
+        id: outline ? `${TRAIL_SOURCE}-outline` : TRAIL_SOURCE,
+        type: 'line',
+        source: TRAIL_SOURCE,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': outline ? '#09121a' : ['get', 'color'],
+          'line-width': outline ? 5 : 3,
+          'line-opacity': 0.9,
+          'line-dasharray': [2, 1.5],
+        },
+      })
+    }
     map.addSource(TRAIN_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({
-      id: TRAIN_SOURCE,
-      type: 'circle',
-      source: TRAIN_SOURCE,
-      paint: {
-        'circle-opacity-transition': { duration: 0 },
-        'circle-stroke-opacity-transition': { duration: 0 },
-        'circle-color': ['get', 'markerColor'],
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 10, 5, 16, 8],
-        'circle-stroke-color': '#f1f5f9',
-        'circle-stroke-width': 1.25,
-      },
-    })
     map.addLayer({
       id: SELECTED_LAYER,
       type: 'circle',
@@ -237,13 +237,40 @@ export default function TrainMap({
       layout: { visibility: selectedId ? 'visible' : 'none' },
       paint: {
         'circle-stroke-opacity-transition': { duration: 0 },
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 6, 10, 8, 16, 11],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 6, 8, 8, 11, 11, 16, 15],
         'circle-opacity': 0,
-        'circle-stroke-color': '#67e8f9',
+        'circle-stroke-opacity': 0,
         'circle-stroke-width': 2,
       },
     })
+    registerTrainImages(map)
+    map.addLayer(trainSymbolLayer)
+    paintMapTheme(map, theme)
   })
+
+  // Paint changes leave the operational sources, tiles and submitted presentation intact.
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (map?.getLayer(TRAIN_SOURCE)) paintMapTheme(map, theme)
+  }, [theme])
+
+  const syncViewport = useEffectEvent((map: Map) => {
+    // A covered map can resize as a panel leaves the layout. Wait for the visible bounds.
+    if (covered) return
+    const bounds = map.getBounds()
+    const bbox = map.getZoom() < TRACKS_MIN_ZOOM ? null : normalizeTrackBounds(
+      bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
+    )
+    setViewport((previous) => previous?.bbox === bbox ? previous : { bbox })
+  })
+
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (!covered && map?.getLayer(TRACKS)) {
+      map.resize()
+      syncViewport(map)
+    }
+  }, [covered])
 
   useEffect(() => {
     let dispose: (() => void) | undefined
@@ -281,7 +308,7 @@ export default function TrainMap({
         })
       } catch {
         const errorTimeout = window.setTimeout(() => {
-          setError('No s’ha pogut inicialitzar el mapa.')
+          setError({ message: 'No s’ha pogut inicialitzar el mapa.', retryable: false })
           setLoading(false)
         }, 0)
         return () => window.clearTimeout(errorTimeout)
@@ -304,26 +331,37 @@ export default function TrainMap({
       )
 
       let styleLoaded = false
-      const loadTimeout = window.setTimeout(() => {
-        setLoading(false)
-        setError('El mapa ha trigat massa a carregar-se.')
-      }, MAP_LOAD_TIMEOUT_MS)
-
-      function updateViewport() {
-        const bounds = map.getBounds()
-        const bbox = map.getZoom() < TRACKS_MIN_ZOOM ? null : normalizeTrackBounds(
-          bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
-        )
-        setViewport((previous) => previous?.bbox === bbox ? previous : { bbox })
+      let loadTimeout: number | undefined
+      function waitForStyle() {
+        window.clearTimeout(loadTimeout)
+        loadTimeout = window.setTimeout(() => {
+          setLoading(false)
+          setError({ message: 'El mapa ha trigat massa a carregar-se.', retryable: true })
+        }, MAP_LOAD_TIMEOUT_MS)
+      }
+      waitForStyle()
+      retryStyle.current = () => {
+        if (styleLoaded) return
+        setError(null)
+        setLoading(true)
+        waitForStyle()
+        // Only retry a style that never installed the operational sources.
+        map.setStyle(MAP_STYLE, { diff: false })
       }
 
-      map.once('style.load', () => {
+      const updateViewport = () => syncViewport(map)
+
+      map.on('style.load', () => {
+        if (styleLoaded) return
         styleLoaded = true
+        window.clearTimeout(loadTimeout)
         initialLayers(map)
         syncPresentation(map)
         syncCamera()
         centerStation()
         updateViewport()
+        setLoading(false)
+        setError(null)
       })
 
       map.on('moveend', updateViewport)
@@ -342,18 +380,12 @@ export default function TrainMap({
       }
       canvasContainer.addEventListener('keydown', onKeyDown)
 
-      map.once('load', () => {
-        window.clearTimeout(loadTimeout)
-        setLoading(false)
-        setError(null)
-      })
-
       map.on('error', (event) => {
         console.error('MapLibre error:', event.error)
         if (!styleLoaded) {
           window.clearTimeout(loadTimeout)
           setLoading(false)
-          setError('No s’ha pogut carregar l’estil del mapa.')
+          setError({ message: 'No s’ha pogut carregar l’estil del mapa.', retryable: true })
         }
       })
 
@@ -369,7 +401,8 @@ export default function TrainMap({
         canvasContainer.removeEventListener('keydown', onKeyDown)
         cancelPresentation.current?.()
         submitted.current = null
-        markersMasked.current = false
+        markersMasked.current = true
+        retryStyle.current = null
         map.remove()
         mapRef.current = null
         handledCenter.current = null
@@ -382,13 +415,13 @@ export default function TrainMap({
     onManualPan()
     mapRef.current?.fitBounds(CATALONIA_BOUNDS, {
       padding: 40,
-      duration: 800,
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
       maxZoom: 9,
     })
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div className="ocemt-map relative h-full w-full overflow-hidden">
       <div
         ref={containerRef}
         className="h-full w-full"
@@ -396,9 +429,10 @@ export default function TrainMap({
 
       {loading && !error && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-app-bg/90">
-          <div className="flex items-center gap-3 text-app-muted">
+          <div role="status" className="flex items-center gap-3 text-app-muted">
             <LoaderCircle
               size={22}
+              aria-hidden="true"
               className="animate-spin text-app-accent"
             />
             Carregant el mapa...
@@ -408,30 +442,39 @@ export default function TrainMap({
 
       {error && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-app-bg">
-          <div className="flex items-center gap-3 text-red-400">
-            <AlertTriangle size={20} />
-            {error}
+          <div className="space-y-3 px-4 text-center">
+            <p role="alert" className="flex items-center justify-center gap-2 text-sm text-app-error">
+              <AlertTriangle size={20} aria-hidden="true" /> {error.message}
+            </p>
+            {error.retryable && <button type="button" onClick={() => retryStyle.current?.()}
+              className="rounded-lg border border-app-border px-3 py-1.5 text-sm hover:bg-app-surface">
+              Reintentar la càrrega del mapa
+            </button>}
           </div>
         </div>
       )}
 
-      {tracksVisible && viewport && !error && (
-        <div role="status" className="pointer-events-none absolute bottom-10 left-3 z-10 rounded bg-app-panel/95 px-2 py-1 text-xs text-app-muted empty:hidden">
-          {!bbox ? 'Amplia el mapa per veure les vies.'
-            : tracks?.error ? `Vies · ${networkRequestError(tracks.error)}`
-            : !tracks?.data ? 'Carregant les vies…' : null}
+      {!loading && !error && (
+        <div className="absolute bottom-16 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1 sm:bottom-12">
+          {tracksVisible && viewport && (
+            <p role="status" className="map-card px-2 py-1 text-xs text-app-muted empty:hidden">
+              {!bbox ? 'Amplia el mapa per veure les vies.'
+                : tracks?.error ? `Vies · ${networkRequestError(tracks.error)}`
+                : !tracks?.data ? 'Carregant les vies…' : null}
+            </p>
+          )}
+          <MapLegend theme={theme} />
         </div>
       )}
-
       {!loading && !error && (
         <button
           type="button"
           onClick={resetView}
-          className="absolute right-2.5 top-28 z-10 flex h-9 w-9 items-center justify-center rounded-md border border-app-border bg-app-panel shadow-lg hover:bg-app-surface"
+          className="icon-control map-control absolute right-2.5 top-30 z-10"
           title="Centrar Catalunya"
           aria-label="Centrar Catalunya"
         >
-          <MapPin size={18} />
+          <LocateFixed size={18} aria-hidden="true" />
         </button>
       )}
     </div>

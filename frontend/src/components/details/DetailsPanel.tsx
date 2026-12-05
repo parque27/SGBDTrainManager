@@ -4,28 +4,30 @@ import type { ReactNode } from 'react'
 
 interface DetailsPanelProps {
   title: string
+  icon?: typeof Info
   onClose: () => void
   children?: ReactNode
 }
 
-export default function DetailsPanel({ title, onClose, children }: DetailsPanelProps) {
+export default function DetailsPanel({ title, icon: Icon = Info, onClose, children }: DetailsPanelProps) {
   return (
-    <aside aria-labelledby="details-title" className="absolute bottom-10 right-14 top-4 z-20 flex h-fit max-h-[calc(100%-3.5rem)] w-80 max-w-[calc(100%-4rem)] flex-col overflow-hidden rounded-xl border border-app-border bg-app-panel shadow-xl">
-      <div className="flex shrink-0 items-center justify-between border-b border-app-border p-4">
+    <aside aria-labelledby="details-title" className="map-card absolute top-3 right-14 z-20 flex h-fit max-h-[calc(100%-3rem)] w-88 max-w-[calc(100%-4rem)] flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-app-border bg-app-surface/60 px-3 py-2">
         <div className="flex items-center gap-2">
-          <Info size={18} className="text-app-accent" />
-          <h2 id="details-title" className="font-semibold">{title}</h2>
+          <Icon size={18} aria-hidden="true" className="shrink-0 text-app-accent" />
+          <h2 id="details-title" className="text-sm font-semibold">{title}</h2>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Tancar informació"
-          className="rounded p-1 text-app-muted hover:bg-app-surface"
+          title="Tancar informació"
+          className="icon-control size-8"
         >
-          <X size={20} />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
-      <div className="min-h-0 space-y-3 overflow-y-auto p-4">
+      <div className="min-h-0 space-y-3 overflow-y-auto p-3 [overflow-wrap:anywhere]">
         {Children.toArray(children).length ? children : <p className="text-sm text-app-muted">Selecciona un tren o una estació al mapa, o fes servir El meu tren.</p>}
       </div>
     </aside>

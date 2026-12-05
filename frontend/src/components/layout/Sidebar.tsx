@@ -1,7 +1,7 @@
 import {
   SlidersHorizontal,
   Layers,
-  Construction,
+  RotateCcw,
 } from 'lucide-react'
 import type { TrainFilters } from '../../types/filters'
 import type { RouteCatalog } from '../../utils/routeCatalog'
@@ -13,6 +13,7 @@ import type { TrainSearchProps } from '../search/TrainSearchForm'
 
 interface SidebarProps {
   open: boolean
+  covered: boolean
   trainSearch: TrainSearchProps
   layers: { tracks: boolean; stations: boolean; incidents: boolean }
   onToggleLayer: (layer: keyof SidebarProps['layers'], visible: boolean) => void
@@ -24,15 +25,17 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  open, trainSearch, layers, onToggleLayer, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
+  open, covered, trainSearch, layers, onToggleLayer, filters, catalog, onChangeFilters, onResetFilters, onRetryCatalog,
 }: SidebarProps) {
+  const filtersActive = filters.province !== null || filters.services !== null || filters.lines !== null
   return (
     <aside
       id="dashboard-filters"
-      className={`${open ? 'flex' : 'hidden'} w-72 shrink-0 flex-col overflow-y-auto border-r border-app-border bg-app-panel`}
+      inert={covered}
+      className={`${open ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-30 w-70 max-w-[85%] shrink-0 flex-col overflow-y-auto border-r border-app-border bg-app-panel shadow-lg md:static md:shadow-none`}
     >
 
-      <div className="flex items-center gap-2 border-b border-app-border px-4 py-4">
+      <div className="flex items-center gap-2 border-b border-app-border px-3 py-3">
         <SlidersHorizontal
           size={18}
           className="text-app-accent"
@@ -40,19 +43,12 @@ export default function Sidebar({
         <h2 className="font-semibold">
           Cerca i filtres
         </h2>
+        {filtersActive && <span className="ml-auto rounded-full bg-app-accent/10 px-2 py-0.5 text-[11px] font-medium text-app-accent">Filtres actius</span>}
       </div>
 
-      <div className="space-y-6 p-4">
+      <div className="space-y-4 p-3">
 
         <TrainSearchForm {...trainSearch} />
-
-        <button
-          type="button"
-          onClick={onResetFilters}
-          className="w-full rounded-lg border border-app-border px-3 py-2 text-sm text-app-text hover:bg-app-surface"
-        >
-          Restablir filtres
-        </button>
 
         <ServiceFilter
           selection={filters.services}
@@ -72,7 +68,7 @@ export default function Sidebar({
         />
 
         {/* CU07 i CU09 - Capes */}
-        <section>
+        <section className="border-t border-app-border pt-3">
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
             <Layers size={16} className="text-app-muted" />
             Capes del mapa
@@ -90,7 +86,7 @@ export default function Sidebar({
                   type="checkbox"
                   checked={layers[layer]}
                   onChange={(event) => onToggleLayer(layer, event.target.checked)}
-                  className="h-4 w-4 accent-sky-500"
+                  className="h-4 w-4 accent-app-accent"
                 />
               </label>
             ))}
@@ -98,11 +94,11 @@ export default function Sidebar({
         </section>
       </div>
 
-      <div className="mt-auto border-t border-app-border p-4">
-        <div className="flex items-center gap-2 text-xs text-app-muted">
-          <Construction size={14} />
-          En desenvolupament
-        </div>
+      <div className="mt-auto border-t border-app-border p-3">
+        <button type="button" onClick={onResetFilters} disabled={!filtersActive}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-app-border px-3 py-2 text-xs font-semibold not-disabled:hover:bg-app-surface disabled:opacity-60">
+          <RotateCcw size={14} aria-hidden="true" /> Restablir filtres
+        </button>
       </div>
     </aside>
   )

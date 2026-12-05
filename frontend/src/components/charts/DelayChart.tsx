@@ -23,22 +23,22 @@ export default function DelayChart({ buckets, end, bucket, visible }: DelayChart
   }
 
   return (
-    <div className="h-[clamp(10rem,28dvh,14rem)] min-w-0" aria-label="Evolució dels retards per interval">
+    <div className="delay-chart min-w-0" aria-label="Evolució dels retards per interval">
       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
         <LineChart data={buckets} margin={{ left: 0, right: 16, top: 8, bottom: 0 }}>
           <CartesianGrid stroke="currentColor" strokeOpacity={0.12} vertical={false} />
           <XAxis
             type="number" scale="time" dataKey="time" ticks={ticks}
             domain={singleTime ? [first - bucket / 2, end + bucket / 2] : [first, end]}
-            tickFormatter={formatDelayTime} minTickGap={20} tick={{ fill: 'var(--color-app-muted)', fontSize: 11 }}
+            tickFormatter={formatDelayTime} minTickGap={20} tick={{ fill: 'var(--app-muted)', fontSize: 11 }}
             tickLine={false} axisLine={false}
           />
           <YAxis
             domain={[(min: number) => Math.min(min, 0), (max: number) => Math.max(max, 1)]}
-            width={66} tickFormatter={formatDelayMinutes} tick={{ fill: 'var(--color-app-muted)', fontSize: 11 }}
+            width={66} tickFormatter={formatDelayMinutes} tick={{ fill: 'var(--app-muted)', fontSize: 11 }}
             tickLine={false} axisLine={false}
           />
-          <ReferenceLine y={0} stroke="var(--color-app-muted)" strokeDasharray="4 4" />
+          <ReferenceLine y={0} stroke="var(--app-muted)" strokeDasharray="4 4" />
           <Tooltip
             filterNull={false} isAnimationActive={false}
             content={({ active, label }) => {
@@ -59,7 +59,7 @@ export default function DelayChart({ buckets, end, bucket, visible }: DelayChart
           <Legend wrapperStyle={{ fontSize: 12 }} />
           {visible.map((key) => (
             <Line
-              key={key} type="linear" dataKey={key} name={delayMetrics[key].label} stroke={delayMetrics[key].color} strokeWidth={2}
+              key={key} type="linear" dataKey={key} name={delayMetrics[key].label} stroke={delayMetrics[key].color} strokeWidth={2} strokeDasharray={key === 'maximum' ? '6 3' : undefined}
               connectNulls={false} dot={isolatedDot} activeDot={{ r: 4 }} isAnimationActive={false}
             />
           ))}

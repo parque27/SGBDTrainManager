@@ -1,17 +1,16 @@
-import {
-  TrainFront,
-  Clock3,
-  Radio,
-  PanelLeft,
-} from 'lucide-react'
+import { Clock3, Monitor, Moon, PanelLeft, Radio, Sun, TrainFront } from 'lucide-react'
+import type { ThemePreference } from '../../hooks/useTheme'
 import type { Clock } from '../../types/live'
 
 interface HeaderProps {
   onToggleSidebar: () => void
   sidebarOpen: boolean
+  sidebarCovered: boolean
   connected: boolean
   connectionLabel: string
   clock: Clock | null
+  preference: ThemePreference
+  changePreference: (theme: ThemePreference) => void
 }
 
 const simulatedDate = new Intl.DateTimeFormat('ca-ES', {
@@ -22,72 +21,61 @@ const simulatedDate = new Intl.DateTimeFormat('ca-ES', {
 
 const speedFormat = new Intl.NumberFormat('ca-ES')
 const statusLabels = { playing: 'En reproducció', paused: 'En pausa', finished: 'Finalitzada' }
+const themeIcons = { dark: Moon, light: Sun, system: Monitor }
 
 export default function Header({
-  onToggleSidebar,
-  sidebarOpen,
-  connected,
-  connectionLabel,
-  clock,
+  onToggleSidebar, sidebarOpen, sidebarCovered, connected, connectionLabel, clock, preference, changePreference,
 }: HeaderProps) {
+  const ThemeIcon = themeIcons[preference]
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-app-border bg-app-panel px-4">
-
-      {/* Identitat de l'aplicació */}
-      <div className="flex items-center gap-4">
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          className="rounded-md p-2 text-app-muted hover:bg-app-surface hover:text-white"
-          aria-label="Mostrar o ocultar filtres"
-          aria-expanded={sidebarOpen}
-          aria-controls="dashboard-filters"
-        >
-          <PanelLeft size={20} />
+    <header className="relative z-50 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-app-border bg-app-panel px-2 py-2 sm:px-4">
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button type="button" onClick={onToggleSidebar} disabled={sidebarCovered} className="icon-control disabled:opacity-50"
+          title="Mostrar o ocultar filtres" aria-label="Mostrar o ocultar filtres"
+          aria-expanded={sidebarOpen} aria-controls="dashboard-filters">
+          <PanelLeft size={18} />
         </button>
-
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-sky-500/10 p-2.5">
-            <TrainFront
-              size={24}
-              className="text-app-accent"
-            />
-          </div>
-
+        <div className="flex items-center gap-2">
+          <span className="hidden rounded-lg border border-app-accent/25 bg-app-accent/10 p-2 text-app-accent sm:block">
+            <TrainFront size={21} aria-hidden="true" />
+          </span>
           <div>
-            <h1 className="text-lg font-bold tracking-wide">
-              OCEMT
-            </h1>
-            <p className="text-xs text-app-muted">
-              Train Manager
-            </p>
+            <h1 className="text-base leading-tight font-bold tracking-wider">OCEMT</h1>
+            <p className="hidden text-xs text-app-muted md:block">Monitoratge ferroviari</p>
           </div>
         </div>
       </div>
 
-      {/* Estat de la simulació */}
-      <div role="status" className="flex items-center gap-2 text-xs text-app-muted md:rounded-full md:border md:border-app-border md:bg-app-bg md:px-3 md:py-1.5">
-        <Radio size={14} className={connected ? 'text-emerald-400' : 'text-app-muted'} aria-hidden="true" />
-        <span className="sr-only md:not-sr-only">{connectionLabel}</span>
-      </div>
-
-      {/* Rellotge simulat */}
-      <div className="flex items-center gap-3">
-        <Clock3 size={18} className="hidden text-app-muted sm:block" />
-
-        <div>
-          <p className="text-xs text-app-muted">
-            {clock
-              ? `${statusLabels[clock.status]} · ×${speedFormat.format(clock.speed)}`
-              : 'Hora simulada'}
-          </p>
-          <p className="font-mono text-sm">
-            {clock ? (
-              <time dateTime={clock.simulated_at} title="Hora simulada · Europe/Madrid">
+      <div className="flex items-center gap-2 sm:gap-4">
+        <div role="status" title={connectionLabel}
+          className="flex items-center gap-2 rounded-full border border-app-border bg-app-bg px-2 py-1 text-xs text-app-muted sm:px-3">
+          <Radio size={14} className={connected ? 'text-app-success' : 'text-app-warning'} aria-hidden="true" />
+          <span className="sr-only lg:not-sr-only">{connectionLabel}</span>
+        </div>
+        <label className="flex items-center gap-1.5 text-app-muted">
+          <ThemeIcon size={16} aria-hidden="true" className="hidden sm:block" />
+          <span className="sr-only">Tema</span>
+          <select value={preference} onChange={(event) => changePreference(event.target.value as ThemePreference)}
+            className="rounded-md border bg-app-bg px-1.5 py-1.5 text-xs text-app-text">
+            <option value="dark">Fosc</option>
+            <option value="light">Clar</option>
+            <option value="system">Sistema</option>
+          </select>
+        </label>
+        <div className="flex items-center gap-2 border-l border-app-border pl-2 sm:pl-4">
+          <Clock3 size={17} className="hidden text-app-accent sm:block" aria-hidden="true" />
+          <div>
+            <p className="text-[11px] leading-tight text-app-muted">
+              Simulació{clock ? ` · ×${speedFormat.format(clock.speed)}` : ''}
+              {clock && <span className="hidden sm:inline"> · {statusLabels[clock.status]}</span>}
+            </p>
+            <p className="text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm">
+              {clock ? <time dateTime={clock.simulated_at} title={`Hora simulada · Europe/Madrid · ${statusLabels[clock.status]}`}>
                 {simulatedDate.format(new Date(clock.simulated_at))}
-              </time>
-            ) : '—'}
-          </p>
+              </time> : '—'}
+            </p>
+            {clock && <p className="text-[10px] leading-tight text-app-muted sm:hidden">{statusLabels[clock.status]}</p>}
+          </div>
         </div>
       </div>
     </header>

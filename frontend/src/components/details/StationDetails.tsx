@@ -62,7 +62,7 @@ export default function StationDetails({
       {!coordinates && <p className="text-xs text-app-muted">Posició de l’estació no disponible.</p>}
       {hidden && (
         <div className="space-y-1 text-xs">
-          <p role="status" className="text-amber-300">L’estació està oculta per la capa o el filtre provincial.</p>
+          <p role="status" className="text-app-warning">L’estació està oculta per la capa o el filtre provincial.</p>
           <button type="button" onClick={onReveal} className="rounded border border-app-border px-2 py-1 hover:bg-app-surface">Fer visible l’estació</button>
         </div>
       )}
@@ -90,13 +90,13 @@ export default function StationDetails({
       )}
       <div role="status" className="space-y-1 text-xs text-app-muted">
         {value && <p>Minut de la consulta · {formatTrainTime(value.at)}</p>}
-        {!connected && <p className="text-amber-300">El directe no està disponible.</p>}
-        {connected && Boolean(error) && <p className="text-amber-300">{networkRequestError(error)}</p>}
-        {stale && <p className="text-amber-300">{connected && !error ? 'Dades d’un minut anterior. Actualitzant…' : 'Dades desactualitzades.'}</p>}
+        {!connected && <p className="text-app-warning">El directe no està disponible.</p>}
+        {connected && Boolean(error) && <p className="text-app-warning">{networkRequestError(error)}</p>}
+        {stale && <p className="text-app-warning">{connected && !error ? 'Dades d’un minut anterior. Actualitzant…' : 'Dades desactualitzades.'}</p>}
         {connected && !value && !error && <p>Carregant dades del minut simulat…</p>}
       </div>
       {location.pending && <p role="status" className="text-xs text-app-muted">Localitzant el tren…</p>}
-      {location.message && <p role="status" className="text-xs text-amber-300">{location.message}</p>}
+      {location.message && <p role="status" className="text-xs text-app-warning">{location.message}</p>}
       {value?.tab === 'departures' && <DepartureList board={value.data} canLocate={canLocate} onLocate={(id) => void location.locateTrip(id)} />}
       {value?.tab === 'approaching' && (
         <ApproachingList

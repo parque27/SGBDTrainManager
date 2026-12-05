@@ -93,7 +93,7 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
   }
 
   return (
-    <section aria-labelledby="train-search-heading">
+    <section aria-labelledby="train-search-heading" className="rounded-xl border border-app-border bg-app-surface/50 p-3">
       <h3 id="train-search-heading" className="mb-3 text-sm font-semibold">El meu tren</h3>
       <form className="space-y-2" onSubmit={(event) => void submit(event)}>
         <label className="block space-y-1 text-xs text-app-muted">
@@ -128,7 +128,7 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
             <button
               type="submit"
               disabled={!input.trim()}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-app-border px-3 py-2 text-sm hover:bg-app-surface disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-app-accent px-3 py-2 text-sm font-bold text-app-on-accent not-disabled:hover:brightness-110 disabled:bg-app-surface disabled:text-app-muted"
             >
               <Search size={16} aria-hidden="true" /> Cerca
             </button>
@@ -136,7 +136,7 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
         )}
       </form>
       {state.status === 'loading' && <p role="status" className="mt-2 text-xs text-app-muted">Cercant trens…</p>}
-      {state.status === 'error' && <p role="alert" className="mt-2 text-xs text-amber-300">{state.message}</p>}
+      {state.status === 'error' && <p role="alert" className="mt-2 text-xs text-app-warning">{state.message}</p>}
       {state.status !== 'idle' && <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {state.status === 'ready' && state.result.trains.length > 0 && (
           <button type="button" aria-expanded={expanded} aria-controls="train-search-results"

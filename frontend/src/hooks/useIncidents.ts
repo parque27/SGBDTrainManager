@@ -10,13 +10,15 @@ type SnapshotLoader<T> = (signal: AbortSignal) => Promise<T>
 const retryAt: Record<IncidentsTab, number> = { active: 0, detected: 0 }
 
 function useIncidentResource<T extends IncidentSnapshot>(
-  resource: IncidentsTab, load: SnapshotLoader<T>, minute: number | null, cycle: number,
+  resource: IncidentsTab, load: SnapshotLoader<T>, minute: number | null, cycle: number, suspended = false,
 ): IncidentResource<T> {
   const enabled = minute !== null
   const scope = useMemo(() => ({ enabled, cycle }), [enabled, cycle])
   const [result, setResult] = useState<{ scope: typeof scope; data?: T; error?: unknown; retryAt?: number }>()
   const wake = useRef<(() => void) | null>(null)
   const currentMinute = useEffectEvent((requestScope: typeof scope) => requestScope === scope ? minute : null)
+
+  const isSuspended = useEffectEvent(() => suspended)
 
   useEffect(() => {
     if (!scope.enabled) return
@@ -31,7 +33,7 @@ function useIncidentResource<T extends IncidentSnapshot>(
 
     function schedule() {
       const current = currentMinute(scope)
-      if (signal.aborted || inFlight || timer !== undefined || current === null
+      if (isSuspended() || signal.aborted || inFlight || timer !== undefined || current === null
         || current === attemptedMinute || (receivedMinute !== null && receivedMinute >= current)) return
       timer = window.setTimeout(() => {
         timer = undefined
@@ -41,7 +43,7 @@ function useIncidentResource<T extends IncidentSnapshot>(
 
     async function refresh() {
       const requested = currentMinute(scope)
-      if (signal.aborted || requested === null) return
+      if (isSuspended() || signal.aborted || requested === null) return
       inFlight = true
       attemptedMinute = requested
       try {
@@ -90,7 +92,7 @@ function useIncidentResource<T extends IncidentSnapshot>(
 
   useEffect(() => {
     wake.current?.()
-  }, [minute])
+  }, [minute, suspended])
 
   const current = scope.enabled && result?.scope === scope ? result : undefined
   const timestamp = current?.data ? Date.parse(current.data.simulated_at) : NaN
@@ -103,10 +105,10 @@ function useIncidentResource<T extends IncidentSnapshot>(
   }
 }
 
-export function useIncidents(enabled: boolean, detectedVisible: boolean, simulatedAt: string | null, cycle: number) {
+export function useIncidents(enabled: boolean, detectedVisible: boolean, simulatedAt: string | null, cycle: number, detectedCovered = false) {
   const timestamp = simulatedAt ? Date.parse(simulatedAt) : NaN
   const minute = enabled && Number.isFinite(timestamp) ? timestamp : null
   const active = useIncidentResource('active', getActiveIncidents, minute, cycle)
-  const detected = useIncidentResource('detected', getDetectedEvents, detectedVisible ? minute : null, cycle)
+  const detected = useIncidentResource('detected', getDetectedEvents, detectedVisible ? minute : null, cycle, detectedCovered)
   return { active, detected }
 }

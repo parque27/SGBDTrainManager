@@ -33,18 +33,18 @@ function ReliabilityResult({ data }: { data: Reliability }) {
       {percentages ? (
         <>
           <dl className="grid grid-cols-2 gap-2">
-            <div className="text-emerald-300">
+            <div className="text-app-success">
               <dt>Puntualitat</dt>
               <dd className="text-lg font-semibold">{formatReliabilityPercent(percentages.punctual)}</dd>
             </div>
-            <div className="text-amber-300">
+            <div className="text-app-warning">
               <dt>Amb retard</dt>
               <dd className="text-lg font-semibold">{formatReliabilityPercent(percentages.delayed)}</dd>
             </div>
           </dl>
           <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-full bg-app-surface">
-            <div className="bg-emerald-400" style={{ width: `${percentages.punctual}%` }} />
-            <div className="bg-amber-400" style={{ width: `${percentages.delayed}%` }} />
+            <div className="bg-app-success" style={{ width: `${percentages.punctual}%` }} />
+            <div className="bg-app-warning" style={{ width: `${percentages.delayed}%` }} />
           </div>
         </>
       ) : <p className="text-app-muted">No hi ha prou dades històriques per a aquest període</p>}
@@ -84,7 +84,7 @@ export default function TrainReliability({ trainNumber, clock, dataWindow }: Tra
             <>
               {retained?.ref_date ? (
                 <>
-                  <p role="status" className="text-amber-300">No es pot confirmar el dia simulat. Es mostra l’última consulta conservada.</p>
+                  <p role="status" className="text-app-warning">No es pot confirmar el dia simulat. Es mostra l’última consulta conservada.</p>
                   <PeriodDates days={retained.dies_analitzats} refDate={retained.ref_date} />
                   <ReliabilityResult data={retained} />
                 </>
@@ -110,7 +110,7 @@ export default function TrainReliability({ trainNumber, clock, dataWindow }: Tra
               <PeriodDates days={period.days} refDate={period.refDate} />
               {data ? <ReliabilityResult data={data} /> : error ? (
                 <div className="space-y-2">
-                  <p role="status" className="text-amber-300">{reliabilityRequestError(error)}</p>
+                  <p role="status" className="text-app-warning">{reliabilityRequestError(error)}</p>
                   {waiting && <p className="text-app-muted">Podràs reintentar la consulta quan s’acabi l’espera.</p>}
                   <button type="button" className="underline disabled:text-app-muted" disabled={waiting} onClick={retry}>
                     Reintentar la consulta

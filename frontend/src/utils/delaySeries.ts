@@ -39,8 +39,8 @@ export function delaySeriesBounds(series: DelaySeries) {
 }
 
 export const delayMetrics = {
-  average: { label: 'Retard mitjà', color: '#67e8f9' },
-  maximum: { label: 'Retard màxim', color: '#fbbf24' },
+  average: { label: 'Retard mitjà', color: 'var(--app-accent)' },
+  maximum: { label: 'Retard màxim', color: 'var(--app-warning)' },
 } as const
 
 export type DelayMetric = keyof typeof delayMetrics

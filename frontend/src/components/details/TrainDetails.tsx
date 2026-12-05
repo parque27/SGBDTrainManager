@@ -10,7 +10,6 @@ export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
   const fields = [
     ['Operador', formatOperator(train.operator)],
     ['Servei', service],
-    ['Retard', formatDelay(train.delay_s)],
     ['Velocitat', formatSpeed(train.speed_kmh)],
     ['Estat', formatMovement(train.movement)],
     ...(train.movement === 'stopped_station' ? [['Estació actual', train.station_name || unavailable]] : []),
@@ -25,12 +24,16 @@ export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
         <TrainLineBadge line={train.line} color={train.color} />
         {train.train_number && <span className="text-sm font-medium">Tren {train.train_number}</span>}
       </div>
-      <p className="font-semibold">{train.headsign || 'Destinació no disponible'}</p>
-      <dl className="space-y-2 text-sm">
+      <p className="text-base font-semibold">{train.headsign || 'Destinació no disponible'}</p>
+      <div className="flex items-center justify-between rounded-lg border border-app-border bg-app-surface px-2.5 py-1.5 text-sm">
+        <span className="text-app-muted">Retard</span>
+        <strong className={`tabular-nums ${(train.delay_s ?? 0) > 0 ? 'text-app-warning' : ''}`}>{formatDelay(train.delay_s)}</strong>
+      </div>
+      <dl className="divide-y divide-app-border/60 text-sm">
         {fields.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-2 gap-3">
+          <div key={label} className="grid grid-cols-2 gap-3 py-1.5">
             <dt className="text-app-muted">{label}</dt>
-            <dd>{value}</dd>
+            <dd className="tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>

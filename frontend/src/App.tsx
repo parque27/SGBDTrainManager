@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Info } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
+import { History, Info, MapPin, TrainFront } from 'lucide-react'
 
 import { networkRequestError } from './api/network'
 import Header from './components/layout/Header'
@@ -14,6 +15,7 @@ import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
 import { canKeepTrainMarkers, toTrainGeoJson } from './components/map/trainGeoJson'
 import type { TrainPresentation } from './components/map/trainGeoJson'
+import { useTheme } from './hooks/useTheme'
 import { useIncidents } from './hooks/useIncidents'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
 import { useRouteCatalog } from './hooks/useRouteCatalog'
@@ -36,6 +38,8 @@ const availabilityMessages: Record<Exclude<TrainAvailability, 'visible'>, string
   'no-position': 'El tren no té una posició vàlida al mapa en aquest minut.',
 }
 
+type WorkspacePanel = 'incidents' | 'stats'
+
 interface StationSelection {
   id: string
   name: string | null
@@ -45,10 +49,15 @@ interface StationSelection {
 }
 
 export default function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const { preference, theme, changePreference } = useTheme()
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [layers, setLayers] = useState({ tracks: false, stations: false, incidents: false })
   const [incidentsExpanded, setIncidentsExpanded] = useState(true)
+  const [statsExpanded, setStatsExpanded] = useState(false)
+  const [statsRequested, setStatsRequested] = useState(false)
+  const [maximized, setMaximized] = useState<WorkspacePanel | null>(null)
+  const covered = maximized !== null
   const [incidentsTab, setIncidentsTab] = useState<IncidentsTab>('active')
   const [stationSelection, setStationSelection] = useState<StationSelection | null>(null)
   const [tripSelection, setTripSelection] = useState<string | null>(null)
@@ -60,8 +69,9 @@ export default function App() {
   const { connection, issue, clock, positions, presentationSnapshot, presentationEpoch, metadata, cycle, trailStarts } = useLiveSimulation()
   const { catalog, retry } = useRouteCatalog()
   const connected = connection === 'connected'
-  const incidents = useIncidents(layers.incidents, incidentsExpanded && incidentsTab === 'detected',
-    connected ? clock?.simulated_at ?? null : null, cycle)
+  const showIncidents = incidentsExpanded || maximized === 'incidents'
+  const incidents = useIncidents(layers.incidents, incidentsTab === 'detected',
+    connected ? clock?.simulated_at ?? null : null, cycle, maximized === 'stats' || !showIncidents)
   const incidentStations = incidents.active.data?.incidents.some(({ station_id }) => Boolean(station_id))
   const stations = useStationCatalog(catalogRequested || Boolean(incidentStations), catalogAttempt)
   const station = stationSelection ? stations.byId.get(stationSelection.id) : undefined
@@ -80,7 +90,7 @@ export default function App() {
     positions, visiblePositions, trains, cycle, trailStarts, connected,
   })
   const mapPending = presentation !== presented
-  const visibleCount = presentationSnapshot && !mapPending ? trains.features.length : null
+  const visibleCount = positions && presentationSnapshot === positions && !mapPending ? trains.features.length : null
   const mapMinute = presented === presentation || canKeepTrainMarkers(presented, presentation)
     ? presented?.snapshot?.simulated_at : undefined
   let emptyMessage = ''
@@ -98,12 +108,26 @@ export default function App() {
     reconnecting: 'Simulació desconnectada',
   }[connection]
 
+  function restorePanel() {
+    if (!maximized) return
+    document.getElementById(`${maximized}-size`)?.focus()
+    setMaximized(null)
+  }
+
+  function onWorkspaceKey(event: KeyboardEvent) {
+    if (!maximized || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.target instanceof Element && event.target.closest('select, input[type="search"], [role="combobox"]')) return
+    event.preventDefault()
+    restorePanel()
+  }
+
   function openTrain(identity: TrainIdentity, center: boolean, pendingMarker = false) {
     if (!selected.selectTrain(identity, center, pendingMarker)) return
     setTripSelection(null)
     setStationSelection(null)
     setManualStationCenter(null)
     setDetailsOpen(true)
+    if (maximized) restorePanel()
   }
 
   function openStation(id: string, name: string | null, tab: StationTab, center: boolean) {
@@ -113,6 +137,7 @@ export default function App() {
     setStationSelection((previous) => ({ id, name, tab, center, revision: (previous?.revision ?? 0) + 1 }))
     setCatalogRequested(true)
     setDetailsOpen(true)
+    if (maximized) restorePanel()
   }
 
   function openTrip(tripId: string) {
@@ -121,6 +146,7 @@ export default function App() {
     setManualStationCenter(null)
     setTripSelection(tripId)
     setDetailsOpen(true)
+    if (maximized) restorePanel()
   }
 
   function toggleLayer(layer: keyof typeof layers, visible: boolean) {
@@ -149,22 +175,26 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-app-text">
+    <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-app-text" onKeyDown={onWorkspaceKey}>
 
       <Header
         sidebarOpen={sidebarOpen}
         connected={connected}
         connectionLabel={connectionLabel}
         clock={clock}
+        preference={preference}
+        changePreference={changePreference}
+        sidebarCovered={covered}
         onToggleSidebar={() =>
           setSidebarOpen((open) => !open)
         }
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
 
         <Sidebar
           open={sidebarOpen}
+          covered={covered}
           trainSearch={{
             positions, cycle, selection: selected.selection?.cycle === cycle ? selected.selection : null,
             onSelect: (train) => openTrain(train, true),
@@ -182,9 +212,11 @@ export default function App() {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
 
           {/* Mapa principal */}
-          <div className="relative min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1" data-details={detailsOpen} inert={covered}>
 
             <TrainMap
+              theme={theme}
+              covered={covered}
               presentation={presentation}
               onPresented={setPresented}
               trail={selected.trailGeoJson}
@@ -205,31 +237,28 @@ export default function App() {
               }}
             />
 
-            <div className="absolute left-4 top-4 z-10 max-w-64 rounded-lg border border-app-border bg-app-panel/95 px-3 py-2 shadow-lg">
-              <p className="text-xs text-app-muted">
+            <div className="map-card absolute left-3 top-3 z-10 w-51 max-w-[calc(100%-5rem)] px-3 py-2.5">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-app-muted">
+                <TrainFront size={15} className="shrink-0 text-app-accent" aria-hidden="true" />
                 Trens segons els filtres
               </p>
-
-              <p className="text-xl font-semibold">
-                <output aria-label="Trens segons els filtres" aria-live="off">{visibleCount ?? '—'}</output>
+              <p className="flex items-baseline gap-2 leading-none">
+                <output aria-label="Trens segons els filtres" aria-live="off" className="mt-1 text-[1.85rem] font-semibold tabular-nums">{visibleCount ?? '—'}</output>
+                <span className="text-[11px] text-app-muted tabular-nums">{positions ? `${positions.total} en circulació` : ''}</span>
               </p>
-
-              {positions && (
-                <p className="text-xs text-app-muted">{positions.total} trens en circulació</p>
-              )}
-              {issue && <p role="status" className="mt-1 text-xs text-amber-300">{issue}</p>}
-              {!issue && (!positions || mapPending) && (
-                <p className="mt-1 text-xs text-app-muted">
-                  {connection === 'loading' ? 'Carregant la simulació…'
-                    : positions ? 'Actualitzant el mapa…' : 'Actualitzant les posicions…'}
-                  {mapMinute && Date.parse(mapMinute) !== Date.parse(clock?.simulated_at ?? '') && (
-                    <> Posicions del minut <time dateTime={mapMinute}>{formatTrainTime(mapMinute)}</time>.</>
-                  )}
-                </p>
-              )}
+              <div className="mt-1 min-h-8 border-t border-app-border pt-1 text-[11px] leading-3.5 text-app-muted">
+                <p>{!issue && (!positions || mapPending) ? (
+                  connection === 'loading' ? 'Carregant la simulació…'
+                    : positions ? 'Actualitzant el mapa…' : 'Actualitzant les posicions…'
+                ) : mapMinute ? (issue ? 'Últimes posicions confirmades' : 'Posicions confirmades') : 'Posicions pendents'}</p>
+                {mapMinute && <p className="tabular-nums">
+                  Minut · <time dateTime={mapMinute}>{formatTrainTime(mapMinute)}</time>
+                </p>}
+              </div>
+              {issue && <p role="status" className="mt-1 text-xs text-app-warning">{issue}</p>}
               {layers.stations && !stations.loaded && (
                 <div className="mt-1 text-xs">
-                  <p role="status" className={stations.error ? 'text-amber-300' : 'text-app-muted'}>
+                  <p role="status" className={stations.error ? 'text-app-warning' : 'text-app-muted'}>
                     {stations.error ? `Estacions · ${networkRequestError(stations.error)}` : 'Carregant les estacions…'}
                   </p>
                   {Boolean(stations.error) && !stations.retryAt && (
@@ -249,9 +278,9 @@ export default function App() {
                 onClick={() => setDetailsOpen(true)}
                 aria-label="Mostrar informació"
                 title="Mostrar informació"
-                className="absolute right-2.5 top-40 z-10 flex h-9 w-9 items-center justify-center rounded-md border border-app-border bg-app-panel shadow-lg hover:bg-app-surface"
+                className="icon-control map-control absolute right-2.5 top-41 z-10"
               >
-                <Info size={18} />
+                <Info size={18} aria-hidden="true" />
               </button>
             )}
 
@@ -259,6 +288,7 @@ export default function App() {
               <DetailsPanel
                 title={tripSelection ? 'Fitxa del viatge històric' : stationSelection ? 'Fitxa de l’estació'
                   : selected.selection ? 'Fitxa del tren' : 'Informació'}
+                icon={tripSelection ? History : stationSelection ? MapPin : selected.selection ? TrainFront : Info}
                 onClose={closeDetails}
               >
                 {tripSelection && <TripDetails key={tripSelection} tripId={tripSelection} stations={stations.byId} />}
@@ -295,7 +325,7 @@ export default function App() {
                       ? <TrainDetails train={selected.train} />
                       : <p className="break-all text-sm font-medium">{selected.selection.train_id}</p>}
                     {selected.availability !== 'visible' && (
-                      <p role="status" className="text-sm text-amber-300">{availabilityMessages[selected.availability]}</p>
+                      <p role="status" className="text-sm text-app-warning">{availabilityMessages[selected.availability]}</p>
                     )}
                     {selected.availability === 'hidden' && (
                       <button
@@ -310,7 +340,7 @@ export default function App() {
                       </button>
                     )}
                     {selected.detailError && (
-                      <p role="status" className="text-xs text-amber-300">Fitxa del servidor · {selected.detailError}</p>
+                      <p role="status" className="text-xs text-app-warning">Fitxa del servidor · {selected.detailError}</p>
                     )}
                     <TrainControls
                       canLocate={selected.availability === 'visible'}
@@ -322,7 +352,7 @@ export default function App() {
                       onShowTrail={selected.setShowTrail}
                     />
                     {selected.showTrail && selected.availability === 'visible' && !selected.trailHasLine && (
-                      <p role="status" className={selected.trailError ? 'text-xs text-amber-300' : 'text-xs text-app-muted'}>
+                      <p role="status" className={selected.trailError ? 'text-xs text-app-warning' : 'text-xs text-app-muted'}>
                         {selected.trailError ? `Estela · ${selected.trailError}`
                           : selected.trailPending ? 'Carregant l’estela…' : 'No hi ha prou punts d’estela verificats en aquest minut.'}
                       </p>
@@ -338,7 +368,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-app-border bg-app-panel px-4 py-2 text-xs text-app-muted">
+          <div inert={covered} className="credits flex flex-wrap gap-x-3 gap-y-1 border-t border-app-border bg-app-panel px-3 py-1.5 text-[11px] text-app-muted">
             <p>Simulació de dades enregistrades. Trànsit històric.</p>
             {metadata?.credits.map((credit) => (
               <a key={credit.source} href={credit.url} className="underline hover:text-app-text">
@@ -347,12 +377,15 @@ export default function App() {
             ))}
           </div>
 
-          <div className="flex max-h-[52dvh] shrink-0 flex-col">
+          <div className="flex max-h-[55dvh] shrink-0 flex-col">
             {layers.incidents && (
               <IncidentsPanel
                 {...incidents}
                 connected={connected}
-                expanded={incidentsExpanded}
+                expanded={showIncidents}
+                maximized={maximized === 'incidents'}
+                covered={maximized === 'stats'}
+                onToggleMaximized={() => maximized === 'incidents' ? restorePanel() : setMaximized('incidents')}
                 onToggleExpanded={() => setIncidentsExpanded((expanded) => !expanded)}
                 tab={incidentsTab}
                 onTab={setIncidentsTab}
@@ -368,6 +401,21 @@ export default function App() {
             )}
             <StatsPanel
               alongsideIncidents={layers.incidents && incidentsExpanded}
+              requested={statsRequested}
+              expanded={statsExpanded || maximized === 'stats'}
+              maximized={maximized === 'stats'}
+              covered={maximized === 'incidents'}
+              onToggleExpanded={() => {
+                setStatsRequested(true)
+                setStatsExpanded((expanded) => !expanded)
+              }}
+              onToggleMaximized={() => {
+                if (maximized === 'stats') restorePanel()
+                else {
+                  setStatsRequested(true)
+                  setMaximized('stats')
+                }
+              }}
               simulatedAt={connected ? clock?.simulated_at ?? null : null}
               epoch={presentationEpoch}
               catalog={catalog}

@@ -21,10 +21,10 @@ export default function TripDelayChart({ points }: { points: ReturnType<typeof t
           <XAxis type="number" scale="time" dataKey="time"
             ticks={points.filter((_, index) => index % stride === 0).map(({ time }) => time)}
             domain={first === last ? [first - 30_000, last + 30_000] : [first, last]}
-            tickFormatter={formatDelayTime} tick={{ fill: 'var(--color-app-muted)', fontSize: 10 }} />
+            tickFormatter={formatDelayTime} tick={{ fill: 'var(--app-muted)', fontSize: 10 }} />
           <YAxis width={52} domain={[(min: number) => Math.min(min, 0), (max: number) => Math.max(max, 1)]}
-            tickFormatter={formatDelayMinutes} tick={{ fill: 'var(--color-app-muted)', fontSize: 10 }} />
-          <ReferenceLine y={0} stroke="var(--color-app-muted)" strokeDasharray="4 4" />
+            tickFormatter={formatDelayMinutes} tick={{ fill: 'var(--app-muted)', fontSize: 10 }} />
+          <ReferenceLine y={0} stroke="var(--app-muted)" strokeDasharray="4 4" />
           <Tooltip filterNull={false} isAnimationActive={false} content={({ active, label }) => {
             const point = active ? points.find(({ time }) => time === Number(label)) : undefined
             return point && (
@@ -34,7 +34,7 @@ export default function TripDelayChart({ points }: { points: ReturnType<typeof t
               </div>
             )
           }} />
-          <Line type="linear" dataKey="minutes" stroke="#67e8f9" strokeWidth={2}
+          <Line type="linear" dataKey="minutes" stroke="var(--app-accent)" strokeWidth={2}
             connectNulls={false} dot={isolatedDot} activeDot={{ r: 4 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
