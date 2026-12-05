@@ -16,6 +16,7 @@ y su documentación:
 | [`docs/recetario-backend.md`](docs/recetario-backend.md) | **Cómo leerlo desde el backend**: cada pantalla con su comando de Redis y código Python probado |
 | [`docs/tecnicas.md`](docs/tecnicas.md) | Qué funcionalidades de Redis usamos, por qué y cómo explicarlas |
 | [`demo/tour.sh`](demo/tour.sh) | Recorrido por todas las técnicas con datos reales |
+| [`demo/benchmark.py`](demo/benchmark.py) | La misma pregunta a Redis y a Postgres: latencia y peticiones por segundo ([resultados](docs/tecnicas.md#8-medido-redis-frente-a-postgres)) |
 
 ## Arrancar
 
@@ -47,7 +48,7 @@ docker compose exec redis redis-cli
 
 [`replay/replay.py`](replay/replay.py) reproduce en Redis los 5 días grabados, minuto a minuto, según
 `docs/modelo-de-claves.md`. Cada minuto hace una consulta a `public.positions` (`WHERE time = …`, que
-usa el índice por `time`) y escribe el resultado en Redis en una sola transacción.
+usa la clave primaria `(time, train_id)`) y escribe el resultado en Redis en una sola transacción.
 
 Lo arranca el docker-compose (servicio `replay`). La primera vez que se levanta todo, Postgres tarda
 ~1 minuto en cargar los datos; mientras tanto el replay escribe "Esperando a que PostgreSQL tenga los
@@ -106,10 +107,14 @@ redis/replay/.venv/bin/python redis/replay/replay.py --source csv
 | Borrar solo lo del recorrido | `bash redis/demo/tour.sh --clean` |
 | Aplicar cambios de `redis.conf` | `docker compose restart redis` |
 
-## Pendiente
+## Estado
 
 - [x] Replay leyendo de PostgreSQL, dentro del docker-compose.
 - [x] Recetario para el backend (`docs/recetario-backend.md`), probado con su cliente.
-- [ ] Usuarios ACL `replay` y `backend` en un `users.acl` (ya probados, ver `docs/tecnicas.md` §6).
-- [ ] Probar `TS.CREATERULE` y los compact hashes (`HIMPORT`).
-- [ ] Benchmark Redis frente a Postgres (`docs/tecnicas.md` §8).
+- [x] Datos para las historias de usuario: número de tren, destino, servicio, provincia, estela,
+  incidencias activas, retraso máximo.
+- [x] Benchmark Redis frente a Postgres (`demo/benchmark.py`, resultados en `docs/tecnicas.md` §8).
+- Usuarios ACL `replay` y `backend`: probados y explicados (`docs/tecnicas.md` §6), pero **no activados**
+  en el docker-compose. Activarlos cambia la configuración de todos y la demo no lo necesita.
+- No usados: `TS.CREATERULE` (las series son pequeñas) y `HIMPORT` (Redis ocupa 5,6 MB, no hace falta
+  ahorrar memoria).
