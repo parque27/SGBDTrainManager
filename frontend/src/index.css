@@ -1,0 +1,251 @@
+@import "tailwindcss" source(".");
+@source "../index.html";
+
+@theme inline {
+  --color-app-bg: var(--app-bg);
+  --color-app-panel: var(--app-panel);
+  --color-app-surface: var(--app-surface);
+  --color-app-border: var(--app-border);
+  --color-app-text: var(--app-text);
+  --color-app-muted: var(--app-muted);
+  --color-app-accent: var(--app-accent);
+  --color-app-on-accent: var(--app-on-accent);
+  --color-app-success: var(--app-success);
+  --color-app-warning: var(--app-warning);
+  --color-app-error: var(--app-error);
+  --color-app-control: var(--app-control);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --app-bg: #090e16;
+    --app-panel: #111923;
+    --app-surface: #1a2533;
+    --app-border: #2b394a;
+    --app-text: #f1f5f9;
+    --app-muted: #a3b2c5;
+    --app-accent: #22d3ee;
+    --app-on-accent: #090e16;
+    --app-success: #34d399;
+    --app-warning: #fbbf24;
+    --app-error: #f87171;
+    --app-control: #66788e;
+    --app-shadow: #03081166;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --app-bg: #f1f5f9;
+    --app-panel: #fff;
+    --app-surface: #e8eef4;
+    --app-border: #cbd5e1;
+    --app-text: #0f172a;
+    --app-muted: #475569;
+    --app-accent: #086f86;
+    --app-on-accent: #fff;
+    --app-success: #08734f;
+    --app-warning: #8a4c08;
+    --app-error: #b42330;
+    --app-control: #77869a;
+    --app-shadow: #15294225;
+  }
+
+  html { background: var(--app-bg); color: var(--app-text); }
+  button:not(:disabled), summary, select, input[type="checkbox"] { cursor: pointer; }
+  button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
+  button, summary, select, input { transition: background-color 120ms, color 120ms, border-color 120ms; }
+  input[type="checkbox"] { accent-color: var(--app-accent); }
+  :focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+  * { scrollbar-color: var(--app-control) transparent; scrollbar-width: thin; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .icon-control {
+    @apply inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-app-border bg-app-panel text-app-muted hover:bg-app-surface hover:text-app-text;
+  }
+  .map-card {
+    @apply rounded-xl border border-app-border bg-app-panel;
+    box-shadow: 0 5px 16px var(--app-shadow);
+  }
+  .map-control { box-shadow: 0 3px 8px var(--app-shadow); }
+  .delay-chart { height: clamp(10rem, 28dvh, 14rem); }
+  [data-maximized="true"] .delay-chart { height: clamp(16rem, 55dvh, 50rem); }
+  [data-maximized="true"] .incident-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+  .ranking-table th[scope="col"] { position: sticky; z-index: 1; top: 0; background: var(--app-panel); }
+
+}
+
+.workspace-panel[data-maximized="true"] {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  max-height: none;
+  min-height: 0;
+}
+
+[hidden] { display: none !important; }
+.dashboard-filters:not([hidden]) { display: flex; }
+.dashboard-filters[data-drawer="true"] { z-index: 70; }
+.filter-disclosure::-webkit-details-marker { display: none; }
+.workspace-dock { max-height: 55dvh; }
+.credits, .credit-links { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+.credits .credit-links:not([hidden]) a { display: inline-flex; align-items: center; min-height: 24px; }
+.workspace-panel[data-maximized="true"] > .panel-scroll { flex: 1; }
+
+.stats-tabs { flex-wrap: wrap; }
+.stats-tabs button { text-align: left; }
+[data-maximized="true"] .stats-tabs {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--app-panel);
+}
+[data-maximized="true"] #stats-content { scroll-padding-block-start: 4rem; }
+[data-maximized="true"] #incidents-content { scroll-padding-block-start: 6rem; }
+[data-maximized="true"] .incident-toolbar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding-block: .4rem;
+  background: var(--app-panel);
+}
+.delay-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.trip-delay-chart { height: clamp(10rem, 27dvh, 15rem); }
+.details-panel .trip-delay-chart { max-height: 11rem; }
+.daily-summary-max { display: grid; gap: clamp(.6rem, 2dvh, 1.25rem); }
+.daily-summary-max .daily-summary-cards > div,
+.daily-delay-share { padding: clamp(.75rem, 2vw, 2rem); }
+.daily-summary-max .daily-summary-cards dt { font-size: clamp(.75rem, 1.15vw, 1rem); }
+.daily-summary-max .daily-summary-cards dd { font-size: clamp(1.75rem, 4vw, 4rem); line-height: 1.15; }
+.daily-delay-share { width: min(100%, 56rem); }
+.ranking-scroll { scroll-padding-block-start: 2.5rem; }
+.ranking-scroll:focus-visible { outline-offset: -2px; }
+[data-maximized="true"] #stats-content:has(.ranking-pane:not([hidden])),
+[data-maximized="true"] .ranking-pane:not([hidden]),
+[data-maximized="true"] .ranking-layout {
+  display: flex;
+  flex-direction: column;
+}
+[data-maximized="true"] .ranking-pane:not([hidden]),
+[data-maximized="true"] .ranking-layout,
+[data-maximized="true"] .ranking-scroll { flex: 1; min-height: 0; }
+[data-maximized="true"] .ranking-pane:not([hidden]) { min-height: 14rem; }
+[data-maximized="true"] .ranking-layout > :not(.ranking-scroll) { flex-shrink: 0; }
+[data-maximized="true"] .ranking-scroll { min-height: 5rem; }
+
+@media (width < 80rem) {
+  .dashboard-filters button { min-height: 24px; }
+  .dashboard-filters .touch-target,
+  .workspace-panel .touch-target,
+  .dashboard-header .touch-target,
+  .details-panel .touch-target { min-height: 44px; }
+  .icon-control.touch-target { min-width: 44px; }
+  .workspace-dock { max-height: 40dvh; }
+  .credits { gap: .125rem .5rem; }
+  .credits .credit-links { width: 100%; max-height: 20dvh; overflow-y: auto; }
+  .workspace-dock[data-covered="false"] .workspace-panel:has(> .panel-scroll:not([hidden])) {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+  }
+  .workspace-dock[data-covered="false"] .workspace-panel:has(> .panel-scroll[hidden]) { flex: none; }
+}
+
+@media (width < 48rem) {
+  .dashboard-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: .25rem .4rem;
+  }
+  .header-brand { grid-column: 1; grid-row: 1; }
+  .header-readouts { display: contents; }
+  .header-connection { grid-column: 2; grid-row: 1; justify-self: start; padding-inline: .35rem; }
+  .header-theme { grid-column: 3; grid-row: 1; justify-self: end; }
+  .header-clock { grid-column: 1 / -1; grid-row: 2; }
+  .clock-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .65rem; }
+  .stats-tabs { gap: .4rem; }
+  .stats-tabs button { flex: 1; line-height: 1.15; font-size: .75rem; }
+  .map-workspace { --sheet-height: min(50%, 23rem); }
+  .map-workspace[data-details="true"] .map-frame { bottom: var(--sheet-height); }
+  .map-frame { container-type: size; }
+  .details-panel {
+    inset: auto .25rem 0;
+    width: auto;
+    max-width: none;
+    height: var(--sheet-height);
+    max-height: none;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  [data-details-expanded="true"] .details-panel { height: 100%; }
+  .details-panel > :first-child { padding-block: .2rem; }
+  .map-count { top: .4rem; left: .4rem; width: min(51%, 12rem); padding: .35rem .45rem; }
+  .map-count output { font-size: 1.25rem; }
+  .map-count > :nth-child(3) { min-height: 0; }
+  .map-legend-position { left: .4rem; bottom: 3.65rem; max-width: calc(100% - 5.75rem); }
+  .ocemt-map .maplibregl-ctrl-bottom-left { left: auto; right: 0; bottom: 3.5rem; }
+  .ocemt-map .maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 0 .4rem 0 0; }
+  .map-legend summary { min-height: 32px; }
+  .map-legend-items { max-height: max(2rem, calc(100cqh - 6.25rem)); overflow-y: auto; }
+}
+
+@media (width < 48rem), (width < 80rem) and (height < 32rem) {
+  .map-info-button, .map-reset-button { top: 3.5rem; min-width: 44px; min-height: 44px; }
+  .map-reset-button { right: 3.6rem; }
+  .map-info-button { right: .4rem; }
+  .ocemt-map .maplibregl-ctrl-top-right .maplibregl-ctrl-group {
+    display: flex;
+    margin: .4rem .4rem 0 0;
+  }
+  .ocemt-map .maplibregl-ctrl-top-right .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
+    border-top: 0;
+  }
+  .ocemt-map .maplibregl-ctrl-top-right .maplibregl-ctrl-group button + button { border-left: 1px solid var(--app-border); }
+  .ocemt-map .maplibregl-ctrl-top-right .maplibregl-ctrl-group button:focus-visible { z-index: 1; }
+}
+
+@media (48rem <= width < 80rem) and (height < 32rem) {
+  .workspace-dock { max-height: 38dvh; }
+  .credits { gap: .15rem .75rem; padding-block: .15rem; }
+  .map-workspace[data-details="true"] .details-panel { top: 3.5rem; max-height: calc(100% - 3.75rem); }
+}
+
+@media (width < 48rem) and (height < 38rem) {
+  .credits { gap: .15rem .55rem; padding-block: .15rem; }
+  .map-workspace[data-details="true"] ~ .workspace-dock { max-height: 32dvh; }
+  .map-legend-position:has(.map-legend[open]) { z-index: 12; }
+}
+
+input[type="search"], select { border-color: var(--app-control); }
+
+/* MapLibre's bundled control CSS is unlayered. */
+.ocemt-map .maplibregl-ctrl-group,
+.ocemt-map .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.ocemt-map .maplibregl-ctrl-scale {
+  background: var(--app-panel);
+  color: var(--app-muted);
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  box-shadow: 0 3px 8px var(--app-shadow);
+}
+.ocemt-map .maplibregl-ctrl-group button { width: 34px; height: 34px; }
+.ocemt-map .maplibregl-ctrl-group button + button { border-color: var(--app-border); }
+.ocemt-map .maplibregl-ctrl-group button:hover { background-color: var(--app-surface); }
+.ocemt-map .maplibregl-ctrl-attrib a { color: var(--app-muted); }
+.ocemt-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button { background-color: transparent; }
+.ocemt-map :is(.maplibregl-ctrl-group button, .maplibregl-ctrl-attrib-button, .maplibregl-canvas):focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -2px;
+}
+[data-theme="dark"] .ocemt-map .maplibregl-ctrl-icon,
+[data-theme="dark"] .ocemt-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
