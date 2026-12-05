@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { networkRequestError } from '../../api/network'
 import { useDelayStatistics } from '../../hooks/useDelayStatistics'
 import { serviceLabels, services } from '../../types/filters'
@@ -13,8 +13,9 @@ import { groupCommercialLines } from '../../utils/routeCatalog'
 import type { CommercialLine, RouteCatalog } from '../../utils/routeCatalog'
 import { formatOperator } from '../../utils/trainPresentation'
 import { statsOperators as operators } from '../../utils/statsPresentation'
-import DelayChart from './DelayChart'
 import { statsSelectClass } from './StatsStatus'
+
+const DelayChart = lazy(() => import('./DelayChart'))
 
 const periods = { day: 'Tot el dia simulat', 'three-hours': 'Últimes 3 hores', hour: 'Última hora' } as const
 const bucketOptions = [1, 5, 15, 30, 60]
@@ -167,7 +168,9 @@ export default function DelayEvolution({
           <p key={metric} role="status" className="text-sm text-app-muted">{delayMetrics[metric].label} sense dades per als filtres i el període seleccionats.</p>
         ))}
         {visibleMetrics.some((metric) => view.latest[metric]) && (
-          <DelayChart buckets={view.buckets} end={view.end} bucket={view.bucket} visible={visibleMetrics} />
+          <Suspense fallback={<p role="status">Carregant el gràfic…</p>}>
+            <DelayChart buckets={view.buckets} end={view.end} bucket={view.bucket} visible={visibleMetrics} />
+          </Suspense>
         )}
         <p className="text-xs text-app-muted">
           El retard mitjà resumeix les dades de cada interval.{!line && ' Si hi ha diverses línies, és la mitjana de les seves mitjanes.'}

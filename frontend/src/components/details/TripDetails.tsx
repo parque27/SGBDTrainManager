@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { getTrip, getTripDelays, tripRequestError } from '../../api/trips'
 import { useTripResource } from '../../hooks/useTripResource'
 import { serviceLabels } from '../../types/filters'
@@ -7,8 +7,9 @@ import type { TripStop } from '../../types/history'
 import type { StationFeature } from '../../types/network'
 import { formatDelay, formatOperator, formatTrainTime, unavailable } from '../../utils/trainPresentation'
 import { tripDelayPoints, tripStopStatus } from '../../utils/tripHistory'
-import TripDelayChart from '../charts/TripDelayChart'
 import TrainLineBadge from './TrainLineBadge'
+
+const TripDelayChart = lazy(() => import('../charts/TripDelayChart'))
 
 function TripRequestStatus({ error, waiting, missing, retry, loading }: {
   error?: unknown; waiting: boolean; missing: boolean; retry: () => void; loading: string
@@ -38,7 +39,11 @@ function TripDelaysSection({ tripId }: { tripId: string }) {
       </button>
       <div id="trip-delay-content" hidden={!expanded}>
         {expanded && (!resource.data ? <TripRequestStatus {...resource} loading="Carregant els retards del viatge…" />
-          : points.some(({ minutes }) => minutes !== null) ? <TripDelayChart points={points} />
+          : points.some(({ minutes }) => minutes !== null) ? (
+            <Suspense fallback={<p role="status">Carregant el gràfic…</p>}>
+              <TripDelayChart points={points} />
+            </Suspense>
+          )
           : <p role="status" className="text-sm text-app-muted">
             {resource.data.delays.length ? 'Les observacions no contenen retards numèrics.' : 'No hi ha observacions de retard per a aquest viatge.'}
           </p>)}

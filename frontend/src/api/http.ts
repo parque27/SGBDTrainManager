@@ -1,8 +1,8 @@
-const baseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8080')
-  .replace(/\/+$/, '')
+const configuredBase = import.meta.env?.VITE_API_BASE_URL?.trim()
+const defaultBase = import.meta.env?.PROD ? '/api' : 'http://127.0.0.1:8080'
 
-export function apiUrl(path: string) {
-  return `${baseUrl}${path}`
+export function apiUrl(path: string, base = configuredBase || defaultBase) {
+  return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
 }
 
 export const invalidSearchCharacters = 'La cerca conté caràcters de control que el servidor no accepta.'
