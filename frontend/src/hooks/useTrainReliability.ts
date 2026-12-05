@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { HttpError, NetworkError, requestRetryWait } from '../api/http'
+import { HttpError, requestErrorMessage, requestRetryWait } from '../api/http'
 import { getTrainReliability } from '../api/trains'
 import type { Reliability } from '../types/history'
 import { matchesReliabilityResponse, reliabilityQueryKey } from '../utils/trainReliability'
+
+const responseMismatch = 'La resposta del servidor no coincideix amb el tren i el període sol·licitats.'
 
 export function useTrainReliability(
   trainNumber: string | null, days: number, refDate: string | null, expanded: boolean,
@@ -35,7 +37,7 @@ export function useTrainReliability(
         const response = await getTrainReliability(query, signal)
         if (signal.aborted) return
         if (!matchesReliabilityResponse(query, response)) {
-          throw new Error('La resposta del servidor no coincideix amb el tren i el període sol·licitats.')
+          throw new Error(responseMismatch)
         }
         setSuccess({ key: requestKey, data: response })
       } catch (error) {
@@ -66,11 +68,6 @@ export function useTrainReliability(
 }
 
 export function reliabilityRequestError(error: unknown) {
-  if (error instanceof NetworkError) return 'No s’ha pogut connectar amb el servidor.'
-  if (error instanceof HttpError) {
-    if (error.status === 422) return 'El servidor no ha acceptat els paràmetres de fiabilitat (422).'
-    if (error.status === 429) return 'Límit de peticions assolit (429).'
-    if (error.status === 503) return 'El servei de fiabilitat no està disponible temporalment (503).'
-  }
-  return error instanceof Error ? error.message : 'No s’ha pogut completar la consulta de fiabilitat.'
+  return error instanceof Error && error.message === responseMismatch ? responseMismatch
+    : requestErrorMessage(error, 'No s’han trobat dades de fiabilitat per a aquest tren (404).')
 }

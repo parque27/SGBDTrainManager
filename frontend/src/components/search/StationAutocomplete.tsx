@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { hasControlCharacters, invalidSearchCharacters } from '../../api/http'
 import { autocompleteStations, networkRequestError } from '../../api/network'
 import { useTrainResource } from '../../hooks/useTrainResource'
 import type { StationSuggestion } from '../../types/network'
@@ -14,9 +15,9 @@ const cooldown = { current: 0 }
 export default function StationAutocomplete({ label, onSelect }: StationAutocompleteProps) {
   const [input, setInput] = useState('')
   const [chosen, setChosen] = useState<StationSuggestion | null>(null)
-  const query = input.trim()
-  const validQuery = Array.from(query).length >= 2
-  const key = !chosen && validQuery ? query : null
+  const invalidCharacters = hasControlCharacters(input)
+  const validQuery = Array.from(input.trim()).length >= 2
+  const key = !chosen && validQuery && !invalidCharacters ? input : null
   const result = useTrainResource(autocompleteStations, key, key, { delay: 350, cooldown })
 
   return (
@@ -35,7 +36,8 @@ export default function StationAutocomplete({ label, onSelect }: StationAutocomp
         className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
       />
       {chosen && <p className="text-xs text-app-muted">{formatOperator(chosen.operator)}</p>}
-      {!chosen && !validQuery && <p className="text-xs text-app-muted">Escriu almenys dos caràcters.</p>}
+      {!chosen && invalidCharacters && <p role="status" className="text-xs text-amber-300">{invalidSearchCharacters}</p>}
+      {!chosen && !invalidCharacters && !validQuery && <p className="text-xs text-app-muted">Escriu almenys dos caràcters.</p>}
       {key && (
         <div role="status" className="text-xs text-app-muted">
           {result?.error ? networkRequestError(result.error)

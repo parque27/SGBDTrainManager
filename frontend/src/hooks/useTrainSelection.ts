@@ -83,18 +83,19 @@ export default function useTrainSelection({
       : emptyTrail
   ), [showTrail, trailData, trainId, simulatedAt, coordinates, color, since])
 
-  function selectTrain(identity: TrainIdentity, center: boolean) {
+  function selectTrain(identity: TrainIdentity, center: boolean, pendingMarker = false) {
     const feature = positions?.features.find(({ properties }) => matchesTrain(identity, properties))
-    if (!feature) return false
-    const { train_id, trip_id, operator, train_number } = feature.properties
+    if (!feature && !(pendingMarker && connected && !positions)) return false
+    const { train_id, trip_id } = feature?.properties ?? identity
+    const commercialNumber = reliabilityTrainNumber(feature?.properties.operator, feature?.properties.train_number)
     if (!selection || selection.cycle !== cycle || selection.train_id !== train_id
       || (selection.trip_id ?? null) !== (trip_id ?? null)) {
-      setSelection({ train_id, trip_id, cycle, commercialNumber: reliabilityTrainNumber(operator, train_number) })
+      setSelection({ train_id, trip_id, cycle, commercialNumber })
       setFollowing(false)
       setShowTrail(false)
       setCenterRequest(null)
     }
-    if (center && trains.features.some(({ properties }) => properties.train_id === train_id)) {
+    if (center && feature && trains.features.some(({ properties }) => matchesTrain(feature.properties, properties))) {
       setCenterRequest({ trainId: train_id })
     }
     return true

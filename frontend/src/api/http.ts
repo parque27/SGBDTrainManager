@@ -1,8 +1,18 @@
-const baseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8080')
+const baseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8080')
   .replace(/\/+$/, '')
 
 export function apiUrl(path: string) {
   return `${baseUrl}${path}`
+}
+
+export const invalidSearchCharacters = 'La cerca conté caràcters de control que el servidor no accepta.'
+
+export function hasControlCharacters(value: string) {
+  for (const character of value) {
+    const code = character.charCodeAt(0)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
 }
 
 export class HttpError extends Error {
@@ -76,4 +86,36 @@ export function requestRetryWait(error: unknown) {
   if (error instanceof NetworkError) return 5_000
   if (!(error instanceof HttpError)) return null
   return error.retryAfterMs ?? (error.status === 429 ? 60_000 : error.status === 503 ? 5_000 : null)
+}
+
+export function redisUnavailable(error: unknown) {
+  return error instanceof HttpError && error.status === 503
+    && error.message === 'Redis is not available: live data cannot be read right now.'
+}
+
+export function requestErrorMessage(error: unknown, notFound = 'El recurs no s’ha trobat (404).') {
+  if (error instanceof NetworkError) {
+    return error.cause instanceof Error && error.cause.name === 'TimeoutError'
+      ? 'El servidor ha trigat massa a respondre.'
+      : error.message
+  }
+  if (!(error instanceof HttpError)) return 'No s’ha pogut completar la consulta.'
+  switch (error.status) {
+    case 404: return notFound
+    case 422: return 'Els paràmetres introduïts no són vàlids (422).'
+    case 429: return 'Límit de peticions assolit (429).'
+    case 503:
+      if (redisUnavailable(error)) return 'Redis no està disponible temporalment (503).'
+      if (error.message === 'Redis could not answer this request.') {
+        return 'Redis no ha pogut respondre a aquesta consulta (503).'
+      }
+      if (error.message.startsWith('The search index ') && error.message.includes(' does not exist yet (')) {
+        return 'L’índex de cerca no està disponible temporalment (503).'
+      }
+      if (error.message === 'PostgreSQL is not available yet, try again.') {
+        return 'PostgreSQL no està disponible temporalment (503).'
+      }
+      return 'El servei no està disponible temporalment (503).'
+    default: return `No s’ha pogut completar la consulta (${error.status}).`
+  }
 }

@@ -1,4 +1,4 @@
-import { getJson, HttpError, NetworkError } from './http'
+import { getJson, requestErrorMessage } from './http'
 import type { Reliability, ReliabilityQuery } from '../types/history'
 import type { LiveTrainDetail, TrainSearch, Trail } from '../types/live'
 
@@ -33,17 +33,7 @@ export function getTrainReliability({ trainNumber, days, refDate }: ReliabilityQ
 }
 
 export function trainRequestError(error: unknown) {
-  if (error instanceof NetworkError) return 'No s’ha pogut connectar amb el servidor.'
-  if (error instanceof HttpError) {
-    if (error.status === 404) return 'El tren no està disponible al minut que ha consultat el servidor (404).'
-    if (error.status === 429) return 'Límit de peticions assolit (429).'
-    if (error.status === 503) {
-      return /redis|index/i.test(error.message)
-        ? 'Redis no està disponible (503).'
-        : 'El directe de la simulació no està disponible (503).'
-    }
-  }
-  return 'No s’ha pogut completar la consulta.'
+  return requestErrorMessage(error, 'El tren no està disponible al minut que ha consultat el servidor (404).')
 }
 
 export { requestRetryWait as trainRetryWait } from './http'

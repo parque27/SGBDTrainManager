@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react'
-import { HttpError, NetworkError } from '../api/http'
+import { HttpError, requestErrorMessage } from '../api/http'
 import { getClock, getLivePositions, openClockEvents, parseClockEvent } from '../api/live'
 import { getHealth, getMetadata } from '../api/system'
 import type { Clock, ClockEvent, LivePositions } from '../types/live'
 import type { Health, Metadata } from '../types/system'
 import { trainTrailStarts } from '../utils/trainIdentity'
+import { clockTransition, isLiveSnapshot, snapshotRelation } from '../utils/liveSnapshot'
 
 type Connection = 'loading' | 'connected' | 'reconnecting'
-type ConnectionIssue = 'backend' | 'redis' | 'unavailable' | 'rate-limit' | 'stream'
+const streamIssue = 'Connexió amb la simulació interrompuda. Reconnectant…'
+const redisIssue = 'Redis no està disponible temporalment. Reconnectant…'
 
 interface LiveState {
   connection: Connection
-  issue: ConnectionIssue | null
+  issue: string | null
   clock: Clock | null
   positions: LivePositions | null
+  presentationSnapshot: LivePositions | null
+  presentationEpoch: number
   cycle: number
   trailStarts: ReturnType<typeof trainTrailStarts> | null
 }
@@ -23,6 +27,8 @@ const initialState: LiveState = {
   issue: null,
   clock: null,
   positions: null,
+  presentationSnapshot: null,
+  presentationEpoch: 0,
   cycle: 0,
   trailStarts: null,
 }
@@ -33,18 +39,6 @@ function retryDelay(error: unknown, failures: number) {
 
   // The current cross-origin API doesn't expose its Retry-After header.
   return Math.max(backoff, error.retryAfterMs ?? (error.status === 429 ? 60_000 : 0))
-}
-
-function getIssue(error: unknown, health: Health | null): ConnectionIssue {
-  if (error instanceof NetworkError) return 'backend'
-  if (error instanceof HttpError) {
-    if (error.status === 429) return 'rate-limit'
-    if (error.status === 503 && (health?.redis.ok === false || /redis/i.test(error.message))) {
-      return 'redis'
-    }
-    return 'unavailable'
-  }
-  return 'stream'
 }
 
 export function useLiveSimulation() {
@@ -59,6 +53,7 @@ export function useLiveSimulation() {
     let metadataTimer: number | undefined
     let failures = 0
     let cycle = 0
+    let presentationEpoch = 0
     let lastClockMinute: number | undefined
     let lastSnapshot: LivePositions | null = null
     let trailStarts: LiveState['trailStarts'] = null
@@ -81,7 +76,6 @@ export function useLiveSimulation() {
     async function connect() {
       const controller = new AbortController()
       const { signal } = controller
-      let diagnosis: Health | null = null
       let source: EventSource | undefined
       let watchdog: number | undefined
       let clock: Clock | undefined
@@ -89,6 +83,7 @@ export function useLiveSimulation() {
       let receivedEvent = false
       let fetchingPositions = false
       let positions: LivePositions | null = null
+      let presentationSnapshot: LivePositions | null = null
       let pending: LivePositions | null = null
 
       stopAttempt = () => {
@@ -97,10 +92,10 @@ export function useLiveSimulation() {
         window.clearTimeout(watchdog)
       }
 
-      function reconnect(issue: ConnectionIssue, error?: unknown) {
+      function reconnect(issue: string, error?: unknown) {
         if (signal.aborted) return
         stopAttempt?.()
-        setLive({ ...initialState, connection: 'reconnecting', issue, cycle })
+        setLive({ ...initialState, connection: 'reconnecting', issue, cycle, presentationEpoch: ++presentationEpoch })
         reconnectTimer = window.setTimeout(() => void connect(), retryDelay(error, failures++))
       }
 
@@ -113,6 +108,7 @@ export function useLiveSimulation() {
         }
         lastClockMinute = minute
         if (positions) {
+          presentationSnapshot = positions
           failures = 0
           if (positions !== lastSnapshot) {
             const gap = lastSnapshot && minute - Date.parse(lastSnapshot.simulated_at)
@@ -126,11 +122,7 @@ export function useLiveSimulation() {
             lastSnapshot = positions
           }
         }
-        setLive({ connection: 'connected', issue: null, clock, positions, cycle, trailStarts })
-      }
-
-      function matchesMinute(data: LivePositions, current: Clock) {
-        return data.simulated_at === current.simulated_at && data.snapshot_id >= minuteStartId
+        setLive({ connection: 'connected', issue: null, clock, positions, presentationSnapshot, presentationEpoch, cycle, trailStarts })
       }
 
       async function syncPositions() {
@@ -141,18 +133,23 @@ export function useLiveSimulation() {
         try {
           const data = await getLivePositions(signal)
           if (signal.aborted) return
+          if (!isLiveSnapshot(data)) {
+            reconnect('La resposta de posicions no és vàlida. Reconnectant…')
+            return
+          }
 
-          if (matchesMinute(data, clock)) {
+          const relation = snapshotRelation(data, clock, minuteStartId)
+          if (relation === 'current') {
             positions = data
             publish()
-          } else if (data.snapshot_id > clock.snapshot_id) {
+          } else if (relation === 'ahead') {
             // Redis can advance before the corresponding SSE message arrives.
             pending = data
           } else if (requestedMinute === minuteStartId) {
-            reconnect('stream')
+            reconnect(streamIssue)
           }
         } catch (error) {
-          reconnect(getIssue(error, diagnosis), error)
+          reconnect(`${requestErrorMessage(error)} Reintentant la connexió…`, error)
         } finally {
           fetchingPositions = false
         }
@@ -167,14 +164,13 @@ export function useLiveSimulation() {
         const timeout = !event ? 12_000 : event.status === 'playing'
           ? Math.max(45_000, 60_000 / event.speed + 15_000)
           : 75_000
-        watchdog = window.setTimeout(() => reconnect('stream'), timeout)
+        watchdog = window.setTimeout(() => reconnect(streamIssue), timeout)
       }
 
       void getHealth(signal).then((data) => {
         if (signal.aborted) return
-        diagnosis = data
         setHealth(data)
-        if (!data.redis.ok) reconnect('redis')
+        if (!data.redis.ok) reconnect(redisIssue)
       }).catch(() => {
         // /clock and SSE independently determine whether live data is available.
       })
@@ -192,19 +188,23 @@ export function useLiveSimulation() {
           const event = parseClockEvent(data)
           if (!event || event.snapshot_id < clock.snapshot_id) return
 
-          const previousMinute = clock.simulated_at
-          if (event.simulated_at !== previousMinute) {
+          const transition = clockTransition(clock, event)
+          if (transition !== 'same') {
             positions = null
             minuteStartId = event.snapshot_id
+          }
+          if (transition === 'rewind' || transition === 'jump') {
+            presentationSnapshot = null
+            presentationEpoch++
           }
           clock = { ...clock, ...event, published_at: event.snapshot_id === clock.snapshot_id
             ? clock.published_at : undefined }
 
-          if (pending && matchesMinute(pending, clock)) {
+          const relation = pending && snapshotRelation(pending, clock, minuteStartId)
+          if (relation === 'current') {
             positions = pending
             pending = null
-          } else if (pending && (pending.snapshot_id <= event.snapshot_id
-            || Date.parse(event.simulated_at) < Date.parse(previousMinute))) {
+          } else if (relation === 'obsolete' || transition === 'rewind' || transition === 'jump') {
             pending = null
           }
 
@@ -214,12 +214,9 @@ export function useLiveSimulation() {
           void syncPositions()
         }
 
-        source.onerror = (event) => {
-          // A named SSE error from this backend specifically signals Redis Pub/Sub failure.
-          reconnect(event instanceof MessageEvent ? 'redis' : 'stream')
-        }
+        source.onerror = () => reconnect(streamIssue)
       } catch (error) {
-        reconnect(getIssue(error, diagnosis), error)
+        reconnect(`${requestErrorMessage(error)} Reintentant la connexió…`, error)
       }
     }
 

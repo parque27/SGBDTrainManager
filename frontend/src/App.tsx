@@ -11,7 +11,8 @@ import TrainDetails from './components/details/TrainDetails'
 import TrainReliability from './components/details/TrainReliability'
 import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
-import { toTrainGeoJson } from './components/map/trainGeoJson'
+import { canKeepTrainMarkers, toTrainGeoJson } from './components/map/trainGeoJson'
+import type { TrainPresentation } from './components/map/trainGeoJson'
 import { useIncidents } from './hooks/useIncidents'
 import { useLiveSimulation } from './hooks/useLiveSimulation'
 import { useRouteCatalog } from './hooks/useRouteCatalog'
@@ -24,14 +25,7 @@ import type { StationTab } from './types/network'
 import { filterTrainPositions } from './utils/trainFilters'
 import type { TrainAvailability } from './hooks/useTrainSelection'
 import type { TrainIdentity } from './utils/trainIdentity'
-
-const connectionIssues = {
-  backend: 'Servidor no disponible. Reintentant la connexió…',
-  redis: 'Redis no disponible. Reintentant la connexió…',
-  unavailable: 'El directe de la simulació no està disponible. Reintentant…',
-  'rate-limit': 'Límit de peticions assolit. Reintentarem quan acabi l’espera…',
-  stream: 'Connexió amb la simulació interrompuda. Reconnectant…',
-}
+import { formatTrainTime } from './utils/trainPresentation'
 
 const availabilityMessages: Record<Exclude<TrainAvailability, 'visible'>, string> = {
   updating: 'Actualitzant el snapshot de la simulació…',
@@ -60,7 +54,8 @@ export default function App() {
   const [catalogRequested, setCatalogRequested] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [filters, setFilters] = useState(initialTrainFilters)
-  const { connection, issue, clock, positions, metadata, cycle, trailStarts } = useLiveSimulation()
+  const [presented, setPresented] = useState<TrainPresentation | null>(null)
+  const { connection, issue, clock, positions, presentationSnapshot, presentationEpoch, metadata, cycle, trailStarts } = useLiveSimulation()
   const { catalog, retry } = useRouteCatalog()
   const connected = connection === 'connected'
   const incidents = useIncidents(layers.incidents, incidentsExpanded && incidentsTab === 'detected',
@@ -74,12 +69,18 @@ export default function App() {
     ? { coordinates: stationPosition } : null, [stationSelection, stationPosition])
   const stationHidden = station && stationPosition
     && (!layers.stations || !matchesStationProvince(station.properties.province, filters.province))
-  const visiblePositions = useMemo(() => filterTrainPositions(positions, filters), [positions, filters])
+  const visiblePositions = useMemo(() => filterTrainPositions(presentationSnapshot, filters), [presentationSnapshot, filters])
   const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
+  const presentation = useMemo<TrainPresentation>(() => ({
+    snapshot: presentationSnapshot, epoch: presentationEpoch, filters, trains,
+  }), [presentationSnapshot, presentationEpoch, filters, trains])
   const selected = useTrainSelection({
     positions, visiblePositions, trains, cycle, trailStarts, connected,
   })
-  const visibleCount = positions ? trains.features.length : null
+  const mapPending = presentation !== presented
+  const visibleCount = presentationSnapshot && !mapPending ? trains.features.length : null
+  const mapMinute = presented === presentation || canKeepTrainMarkers(presented, presentation)
+    ? presented?.snapshot?.simulated_at : undefined
   let emptyMessage = ''
   if (positions && visibleCount === 0) {
     if (positions.total === 0) emptyMessage = 'Cap tren en circulació en aquest minut simulat.'
@@ -95,8 +96,8 @@ export default function App() {
     reconnecting: 'Simulació desconnectada',
   }[connection]
 
-  function openTrain(identity: TrainIdentity, center: boolean) {
-    if (!selected.selectTrain(identity, center)) return
+  function openTrain(identity: TrainIdentity, center: boolean, pendingMarker = false) {
+    if (!selected.selectTrain(identity, center, pendingMarker)) return
     setStationSelection(null)
     setManualStationCenter(null)
     setDetailsOpen(true)
@@ -170,17 +171,14 @@ export default function App() {
           <div className="relative min-h-0 flex-1">
 
             <TrainMap
-              trains={trains}
+              presentation={presentation}
+              onPresented={setPresented}
               trail={selected.trailGeoJson}
               selectedId={selected.coordinates ? selected.selection?.train_id ?? null : null}
               coordinates={selected.coordinates}
               following={selected.following}
               centerRequest={selected.centerRequest}
-              onSelectTrain={(identity) => {
-                if (trains.features.some(({ properties }) => properties.train_id === identity.train_id)) {
-                  openTrain(identity, false)
-                }
-              }}
+              onSelectTrain={(identity) => openTrain(identity, false, true)}
               onManualPan={selected.stopFollowing}
               tracksVisible={layers.tracks}
               stationsVisible={layers.stations}
@@ -195,20 +193,24 @@ export default function App() {
 
             <div className="absolute left-4 top-4 z-10 max-w-64 rounded-lg border border-app-border bg-app-panel/95 px-3 py-2 shadow-lg">
               <p className="text-xs text-app-muted">
-                Trens visibles
+                Trens segons els filtres
               </p>
 
               <p className="text-xl font-semibold">
-                <output aria-label="Trens visibles" aria-live="off">{visibleCount ?? '—'}</output>
+                <output aria-label="Trens segons els filtres" aria-live="off">{visibleCount ?? '—'}</output>
               </p>
 
               {positions && (
                 <p className="text-xs text-app-muted">{positions.total} trens en circulació</p>
               )}
-              {issue && <p role="status" className="mt-1 text-xs text-amber-300">{connectionIssues[issue]}</p>}
-              {!issue && !positions && (
+              {issue && <p role="status" className="mt-1 text-xs text-amber-300">{issue}</p>}
+              {!issue && (!positions || mapPending) && (
                 <p className="mt-1 text-xs text-app-muted">
-                  {connection === 'loading' ? 'Carregant la simulació…' : 'Actualitzant les posicions…'}
+                  {connection === 'loading' ? 'Carregant la simulació…'
+                    : positions ? 'Actualitzant el mapa…' : 'Actualitzant les posicions…'}
+                  {mapMinute && Date.parse(mapMinute) !== Date.parse(clock?.simulated_at ?? '') && (
+                    <> Posicions del minut <time dateTime={mapMinute}>{formatTrainTime(mapMinute)}</time>.</>
+                  )}
                 </p>
               )}
               {layers.stations && !stations.loaded && (

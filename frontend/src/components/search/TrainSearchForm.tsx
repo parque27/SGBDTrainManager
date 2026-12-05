@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Search } from 'lucide-react'
-import { searchTrains, trainRequestError, trainRetryWait } from '../../api/trains'
+import { hasControlCharacters, invalidSearchCharacters, requestErrorMessage } from '../../api/http'
+import { searchTrains, trainRetryWait } from '../../api/trains'
 import type { LivePositions, LiveTrain, TrainSearch } from '../../types/live'
 import type { StationSuggestion, StationTab } from '../../types/network'
 import StationAutocomplete from './StationAutocomplete'
@@ -41,15 +42,21 @@ export default function TrainSearchForm({ positions, cycle, onSelect, onSelectSt
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const value = input.trim()
-    if (!value || stationMode) return
+    const value = input
+    if (stationMode) return
+    if (hasControlCharacters(value)) {
+      active.current?.abort()
+      setState({ status: 'error', message: invalidSearchCharacters })
+      return
+    }
+    if (!value.trim()) return
     active.current?.abort()
     if (retryAt.current > Date.now()) {
       const seconds = Math.ceil((retryAt.current - Date.now()) / 1000)
       setState({ status: 'error', message: `Torna a provar la cerca d’aquí a ${seconds} s.` })
       return
     }
-    if (mode === 'q' && (value.length > 100 || !/[\p{L}\p{N}_]{2}/u.test(value))) {
+    if (mode === 'q' && (Array.from(value).length > 100 || !/[\p{L}\p{N}_]{2}/u.test(value))) {
       setState({ status: 'error', message: 'Introdueix una destinació de fins a 100 caràcters amb almenys dos caràcters seguits d’una paraula.' })
       return
     }
@@ -69,7 +76,7 @@ export default function TrainSearchForm({ positions, cycle, onSelect, onSelectSt
       const wait = trainRetryWait(error)
       if (wait != null) retryAt.current = Date.now() + wait
       const retry = wait ? ` Torna-ho a provar d’aquí a ${Math.ceil(wait / 1000)} s.` : ''
-      setState({ status: 'error', message: trainRequestError(error) + retry })
+      setState({ status: 'error', message: requestErrorMessage(error) + retry })
     }
   }
 

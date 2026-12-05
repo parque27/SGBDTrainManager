@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
 import { networkRequestError } from '../../api/network'
+import { decodeHtmlEntities } from '../../utils/htmlEntities'
 import type { ActiveIncidents, DetectedEvents, Incident, IncidentResource, IncidentsTab } from '../../types/events'
 import type { LivePositions } from '../../types/live'
 import type { Route, StationFeature } from '../../types/network'
@@ -86,7 +87,7 @@ function IncidentCard({ incident, routes, location, snapshotTrains }: {
         {line.name && <TrainLineBadge line={line.name} color={line.color} />}
       </div>
       {(stationName || incident.station_id) && <p className="mt-1 text-app-muted">Estació · {stationName || incident.station_id}</p>}
-      {incident.details && <p className="mt-1 whitespace-pre-wrap">{incident.details}</p>}
+      {incident.details && <p className="mt-1 whitespace-pre-wrap">{decodeHtmlEntities(incident.details)}</p>}
       <div className="mt-2 space-y-0.5 text-xs text-app-muted">
         {incident.start && <p>Inici · <time dateTime={incident.start}>{formatTrainTime(incident.start)}</time></p>}
         <p>Final · {incident.end ? <time dateTime={incident.end}>{formatTrainTime(incident.end)}</time> : 'Sense hora de finalització'}</p>

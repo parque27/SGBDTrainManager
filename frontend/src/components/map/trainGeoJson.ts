@@ -1,8 +1,21 @@
 import type { FeatureCollection, Point } from 'geojson'
 import type { LivePositions, TrainProperties } from '../../types/live'
+import type { TrainFilters } from '../../types/filters'
 import { normalizeRouteColor } from '../../utils/routeColor.ts'
 
 export type TrainGeoJson = FeatureCollection<Point, TrainProperties & { markerColor: string }>
+
+export interface TrainPresentation {
+  snapshot: LivePositions | null
+  epoch: number
+  filters: TrainFilters
+  trains: TrainGeoJson
+}
+
+export function canKeepTrainMarkers(previous: TrainPresentation | null, next: TrainPresentation) {
+  return Boolean(previous?.snapshot && next.snapshot && previous.epoch === next.epoch && previous.filters === next.filters
+    && next.trains.features.length > 0)
+}
 
 export function toTrainGeoJson(positions: readonly LivePositions['features'][number][]): TrainGeoJson {
   const features: TrainGeoJson['features'] = []

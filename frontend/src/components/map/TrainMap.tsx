@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Map, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl'
-import type { GeoJSONSource } from 'maplibre-gl'
+import type { GeoJSONSource, MapSourceDataEvent } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { LoaderCircle, MapPin, AlertTriangle } from 'lucide-react'
 
 import 'maplibre-gl/dist/maplibre-gl.css'
-import type { TrainGeoJson } from './trainGeoJson'
+import { canKeepTrainMarkers } from './trainGeoJson'
+import type { TrainPresentation } from './trainGeoJson'
 import type { TrailGeoJson, TrainCoordinates } from './trailGeoJson'
 import type { TrainIdentity } from '../../utils/trainIdentity'
 
@@ -30,7 +31,8 @@ const SELECTED_LAYER = 'selected-live-train'
 const TRAIL_SOURCE = 'live-train-trail'
 
 interface TrainMapProps {
-  trains: TrainGeoJson
+  presentation: TrainPresentation
+  onPresented: (presentation: TrainPresentation) => void
   trail: TrailGeoJson
   selectedId: string | null
   coordinates?: TrainCoordinates
@@ -47,11 +49,14 @@ interface TrainMapProps {
 }
 
 export default function TrainMap({
-  trains, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
+  presentation, onPresented, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
   tracksVisible, stationsVisible, stations, selectedStationId, stationCenter, onSelectStation,
 }: TrainMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
+  const submitted = useRef<TrainPresentation | null>(null)
+  const cancelPresentation = useRef<(() => void) | null>(null)
+  const markersMasked = useRef(false)
   const handledCenter = useRef<TrainMapProps['centerRequest']>(null)
 
   const handledStationCenter = useRef<TrainMapProps['stationCenter']>(null)
@@ -64,14 +69,61 @@ export default function TrainMap({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useLayoutEffect(() => {
-    const map = mapRef.current
+  const syncPresentation = useEffectEvent((map: Map | null) => {
     const source = map?.getSource<GeoJSONSource>(TRAIN_SOURCE)
-    if (!map || !source) return
+    if (!map || !source || submitted.current === presentation) return
+    cancelPresentation.current?.()
 
-    map.setLayoutProperty(TRAIN_SOURCE, 'visibility', trains.features.length ? 'visible' : 'none')
-    void source.setData(trains)
-  }, [trains])
+    function maskMarkers(map: Map, masked: boolean) {
+      if (markersMasked.current === masked) return
+      markersMasked.current = masked
+      map.setPaintProperty(TRAIN_SOURCE, 'circle-opacity', masked ? 0 : 1)
+      map.setPaintProperty(TRAIN_SOURCE, 'circle-stroke-opacity', masked ? 0 : 1)
+      map.setPaintProperty(SELECTED_LAYER, 'circle-stroke-opacity', masked ? 0 : 1)
+    }
+
+    // Keep source tiles in use while masking markers that no longer belong to this context.
+    if (!canKeepTrainMarkers(submitted.current, presentation)) maskMarkers(map, true)
+    submitted.current = presentation
+
+    let active = true
+    let contentApplied = false
+    function onContent(event: MapSourceDataEvent) {
+      if (event.sourceId === TRAIN_SOURCE && event.sourceDataType === 'content' && !event.tile && source?.loaded()) {
+        contentApplied = true
+      }
+    }
+
+    function onRender() {
+      if (!map?.isSourceLoaded(TRAIN_SOURCE)) return
+      if (markersMasked.current && presentation.trains.features.length) {
+        maskMarkers(map, false)
+        return // The opacity change takes effect on the following render.
+      }
+      cancel()
+      onPresented(presentation)
+    }
+
+    function cancel() {
+      active = false
+      map?.off('sourcedata', onContent)
+      map?.off('render', onRender)
+    }
+
+    cancelPresentation.current = cancel
+    map.on('sourcedata', onContent)
+    // MapLibre 6 can coalesce setData calls and resolves the promise when its queue drains.
+    // A final content event also distinguishes a successful worker update from an error.
+    void source.setData(presentation.trains).then(() => {
+      if (!active || !contentApplied) return
+      map.on('render', onRender)
+      map.triggerRepaint()
+    })
+  })
+
+  useLayoutEffect(() => {
+    syncPresentation(mapRef.current)
+  }, [presentation])
 
   useLayoutEffect(() => {
     const map = mapRef.current
@@ -134,7 +186,8 @@ export default function TrainMap({
     for (const feature of map.queryRenderedFeatures(point, { layers: [TRAIN_SOURCE, STATIONS, STATION_NAMES] })) {
       const properties = feature.properties
       if (feature.layer.id === TRAIN_SOURCE) {
-        const train = trains.features.find(({ properties: current }) => current.train_id === properties.train_id
+        if (markersMasked.current) continue
+        const train = presentation.trains.features.find(({ properties: current }) => current.train_id === properties.train_id
           && (current.trip_id ?? null) === (properties.trip_id ?? null))
         if (train) candidates.set(`train:${train.properties.train_id}`, { kind: 'train', train: train.properties })
       } else if (typeof properties.station_id === 'string') {
@@ -162,13 +215,14 @@ export default function TrainMap({
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': 0.9, 'line-dasharray': [2, 1.5] },
     })
-    map.addSource(TRAIN_SOURCE, { type: 'geojson', data: trains })
+    map.addSource(TRAIN_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({
       id: TRAIN_SOURCE,
       type: 'circle',
       source: TRAIN_SOURCE,
-      layout: { visibility: trains.features.length ? 'visible' : 'none' },
       paint: {
+        'circle-opacity-transition': { duration: 0 },
+        'circle-stroke-opacity-transition': { duration: 0 },
         'circle-color': ['get', 'markerColor'],
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 10, 5, 16, 8],
         'circle-stroke-color': '#f1f5f9',
@@ -182,6 +236,7 @@ export default function TrainMap({
       filter: ['==', ['get', 'train_id'], selectedId ?? ''],
       layout: { visibility: selectedId ? 'visible' : 'none' },
       paint: {
+        'circle-stroke-opacity-transition': { duration: 0 },
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 6, 10, 8, 16, 11],
         'circle-opacity': 0,
         'circle-stroke-color': '#67e8f9',
@@ -265,6 +320,7 @@ export default function TrainMap({
       map.once('style.load', () => {
         styleLoaded = true
         initialLayers(map)
+        syncPresentation(map)
         syncCamera()
         centerStation()
         updateViewport()
@@ -311,6 +367,9 @@ export default function TrainMap({
         window.clearTimeout(loadTimeout)
         resizeObserver.disconnect()
         canvasContainer.removeEventListener('keydown', onKeyDown)
+        cancelPresentation.current?.()
+        submitted.current = null
+        markersMasked.current = false
         map.remove()
         mapRef.current = null
         handledCenter.current = null
