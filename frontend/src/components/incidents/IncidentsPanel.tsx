@@ -109,7 +109,7 @@ export default function IncidentsPanel({
   const Chevron = expanded ? ChevronDown : ChevronUp
 
   return (
-    <section aria-labelledby="incidents-title" className="flex max-h-[34dvh] shrink-0 flex-col border-t border-app-border bg-app-panel">
+    <section aria-labelledby="incidents-title" className="flex min-h-11 max-h-[34dvh] flex-col border-t border-app-border bg-app-panel">
       <h2 id="incidents-title" className="shrink-0">
         <button type="button" aria-expanded={expanded} aria-controls="incidents-content"
           onClick={onToggleExpanded} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-app-surface">

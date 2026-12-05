@@ -329,24 +329,32 @@ export default function App() {
             ))}
           </div>
 
-          {layers.incidents && (
-            <IncidentsPanel
-              {...incidents}
-              connected={connected}
-              expanded={incidentsExpanded}
-              onToggleExpanded={() => setIncidentsExpanded((expanded) => !expanded)}
-              tab={incidentsTab}
-              onTab={setIncidentsTab}
-              routes={catalog.status === 'ready' ? catalog.routes : []}
-              positions={positions}
-              stations={stations.byId}
-              stationsLoaded={stations.loaded}
-              stationsFailed={Boolean(stations.error)}
-              onTrain={(identity) => openTrain(identity, true)}
-              onStation={(feature, center) => openStation(feature.properties.station_id, feature.properties.name, 'departures', center)}
+          <div className="flex max-h-[52dvh] shrink-0 flex-col">
+            {layers.incidents && (
+              <IncidentsPanel
+                {...incidents}
+                connected={connected}
+                expanded={incidentsExpanded}
+                onToggleExpanded={() => setIncidentsExpanded((expanded) => !expanded)}
+                tab={incidentsTab}
+                onTab={setIncidentsTab}
+                routes={catalog.status === 'ready' ? catalog.routes : []}
+                positions={positions}
+                stations={stations.byId}
+                stationsLoaded={stations.loaded}
+                stationsFailed={Boolean(stations.error)}
+                onTrain={(identity) => openTrain(identity, true)}
+                onStation={(feature, center) => openStation(feature.properties.station_id, feature.properties.name, 'departures', center)}
+              />
+            )}
+            <StatsPanel
+              alongsideIncidents={layers.incidents && incidentsExpanded}
+              simulatedAt={connected ? clock?.simulated_at ?? null : null}
+              cycle={cycle}
+              catalog={catalog}
+              onRetryCatalog={retry}
             />
-          )}
-          <StatsPanel />
+          </div>
         </main>
       </div>
     </div>
