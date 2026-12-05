@@ -11,6 +11,10 @@ export function simulatedDay(time: number) {
   return Number.isFinite(time) ? dayFormat.format(time) : null
 }
 
+export function chartTickBudget(width: number, maximum: number) {
+  return Math.min(maximum, Math.max(2, Math.floor((width - 72) / 58)))
+}
+
 export function formatDelayTime(time: number) {
   return timeFormat.format(time)
 }

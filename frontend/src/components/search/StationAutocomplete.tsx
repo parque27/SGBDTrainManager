@@ -14,6 +14,7 @@ const cooldown = { current: 0 }
 
 export default function StationAutocomplete({ label, onSelect }: StationAutocompleteProps) {
   const [input, setInput] = useState('')
+  const [dismissed, setDismissed] = useState(false)
   const [chosen, setChosen] = useState<StationSuggestion | null>(null)
   const invalidCharacters = hasControlCharacters(input)
   const validQuery = Array.from(input.trim()).length >= 2
@@ -29,11 +30,18 @@ export default function StationAutocomplete({ label, onSelect }: StationAutocomp
         autoComplete="off"
         maxLength={100}
         value={input}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && !dismissed && result?.data?.length) {
+            event.preventDefault()
+            setDismissed(true)
+          }
+        }}
         onChange={(event) => {
+          setDismissed(false)
           setChosen(null)
           setInput(event.target.value)
         }}
-        className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
+        className="touch-target w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
       />
       {chosen && <p className="text-xs text-app-muted">{formatOperator(chosen.operator)}</p>}
       {!chosen && invalidCharacters && <p role="status" className="text-xs text-app-warning">{invalidSearchCharacters}</p>}
@@ -45,7 +53,7 @@ export default function StationAutocomplete({ label, onSelect }: StationAutocomp
             : result.data.length === 0 ? 'No s’ha trobat cap estació.' : null}
         </div>
       )}
-      {result?.data && result.data.length > 0 && (
+      {!dismissed && result?.data && result.data.length > 0 && (
         <ul aria-label="Estacions trobades" className="max-h-64 space-y-1.5 overflow-y-auto">
           {result.data.map((station) => (
             <li key={station.station_id}>
@@ -56,7 +64,7 @@ export default function StationAutocomplete({ label, onSelect }: StationAutocomp
                   setInput(station.name)
                   onSelect(station)
                 }}
-                className="block w-full rounded-lg border border-app-border bg-app-bg p-2 text-left text-xs hover:bg-app-surface"
+                className="touch-target block w-full rounded-lg border border-app-border bg-app-bg p-2 text-left text-xs hover:bg-app-surface"
               >
                 <span className="block font-medium">{station.name}</span>
                 <span className="text-app-muted">{formatOperator(station.operator)}</span>

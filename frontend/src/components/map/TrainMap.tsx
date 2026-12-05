@@ -254,9 +254,13 @@ export default function TrainMap({
     if (map?.getLayer(TRAIN_SOURCE)) paintMapTheme(map, theme)
   }, [theme])
 
+  const viewportNeedsRefresh = useRef(false)
   const syncViewport = useEffectEvent((map: Map) => {
-    // A covered map can resize as a panel leaves the layout. Wait for the visible bounds.
-    if (covered) return
+    if (covered) {
+      viewportNeedsRefresh.current = true
+      return
+    }
+    viewportNeedsRefresh.current = false
     const bounds = map.getBounds()
     const bbox = map.getZoom() < TRACKS_MIN_ZOOM ? null : normalizeTrackBounds(
       bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
@@ -266,10 +270,11 @@ export default function TrainMap({
 
   useLayoutEffect(() => {
     const map = mapRef.current
-    if (!covered && map?.getLayer(TRACKS)) {
-      map.resize()
-      syncViewport(map)
-    }
+    if (tracksVisible && map?.getLayer(TRACKS)) syncViewport(map)
+  }, [tracksVisible])
+
+  useLayoutEffect(() => {
+    if (!covered && viewportNeedsRefresh.current && mapRef.current) syncViewport(mapRef.current)
   }, [covered])
 
   useEffect(() => {
@@ -293,6 +298,7 @@ export default function TrainMap({
           container: containerRef.current,
           style: MAP_STYLE,
           center: CATALONIA_CENTER,
+          trackResize: false,
           zoom: INITIAL_ZOOM,
           minZoom: 5,
           maxZoom: 18,
@@ -364,7 +370,9 @@ export default function TrainMap({
         setError(null)
       })
 
-      map.on('moveend', updateViewport)
+      map.on('moveend', (event) => {
+        if (!('layoutResize' in event)) updateViewport()
+      })
       map.on('click', ({ point }) => selectAtPoint(map, [point.x, point.y]))
       for (const layer of [TRAIN_SOURCE, STATIONS, STATION_NAMES]) {
         map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -390,7 +398,7 @@ export default function TrainMap({
       })
 
       const resizeObserver = new ResizeObserver(() => {
-        map.resize()
+        map.resize({ layoutResize: true })
       })
 
       resizeObserver.observe(containerRef.current)
@@ -455,7 +463,7 @@ export default function TrainMap({
       )}
 
       {!loading && !error && (
-        <div className="absolute bottom-16 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1 sm:bottom-12">
+        <div className="map-legend-position absolute bottom-16 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1 sm:bottom-12">
           {tracksVisible && viewport && (
             <p role="status" className="map-card px-2 py-1 text-xs text-app-muted empty:hidden">
               {!bbox ? 'Amplia el mapa per veure les vies.'
@@ -470,7 +478,7 @@ export default function TrainMap({
         <button
           type="button"
           onClick={resetView}
-          className="icon-control map-control absolute right-2.5 top-30 z-10"
+          className="map-reset-button icon-control map-control absolute right-2.5 top-30 z-10"
           title="Centrar Catalunya"
           aria-label="Centrar Catalunya"
         >

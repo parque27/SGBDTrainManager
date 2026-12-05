@@ -16,8 +16,14 @@ export function formatStatsCount(value: number, estimated = false) {
 }
 
 export function delayedShare({ trains_now, over_15_min_now }: Today) {
-  if (over_15_min_now > trains_now) return { inconsistent: true, percent: null }
-  return { inconsistent: false, percent: trains_now ? percentFormat.format(over_15_min_now / trains_now) : null }
+  if (over_15_min_now > trains_now) return { inconsistent: true, percent: null, fraction: null, remaining: null }
+  const fraction = trains_now ? over_15_min_now / trains_now : null
+  return {
+    inconsistent: false,
+    percent: fraction === null ? null : percentFormat.format(fraction),
+    fraction,
+    remaining: trains_now - over_15_min_now,
+  }
 }
 
 export function formatRankedDelay(seconds: number) {

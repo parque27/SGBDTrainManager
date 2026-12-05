@@ -18,9 +18,9 @@ export default function PanelHeading({
   return (
     <div className="flex shrink-0 items-center gap-1 px-2 py-1">
       <h2 id={`${id}-title`} className="min-w-0 flex-1">
-        <button type="button" onClick={onToggleExpanded}
+        <button id={`${id}-toggle`} type="button" onClick={onToggleExpanded}
           aria-expanded={expanded} aria-controls={`${id}-content`} disabled={maximized}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-semibold not-disabled:hover:bg-app-surface">
+          className="touch-target flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-semibold text-app-text not-disabled:hover:bg-app-surface">
           {icon} {label} {count}
           {!maximized && <Chevron aria-hidden="true" size={16} className="ml-auto shrink-0 text-app-muted" />}
         </button>
@@ -29,7 +29,7 @@ export default function PanelHeading({
         event.currentTarget.focus()
         onToggleMaximized()
       }}
-        className="icon-control size-8" aria-label={sizeLabel} title={sizeLabel} aria-controls={`${id}-content`}>
+        className="icon-control touch-target size-8" aria-label={sizeLabel} title={sizeLabel} aria-controls={`${id}-content`} aria-expanded={maximized}>
         <SizeIcon size={15} aria-hidden="true" />
       </button>
     </div>

@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react'
-import { ChevronRight, Route, Search } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { serviceLabels } from '../../types/filters'
 import type { Selection } from '../../types/filters'
 import { matchesLineSearch, normalizeLineSearch } from '../../utils/routeCatalog'
@@ -39,14 +39,14 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
           ref={(input) => { if (input) input.indeterminate = selectedCount > 0 && !allSelected }}
           checked={allSelected}
           onChange={(event) => onToggle(group.lines.map((line) => line.key), event.target.checked)}
-          className="h-4 w-4 shrink-0 accent-app-accent"
+          className="size-6 shrink-0 accent-app-accent xl:size-4"
         />
         <button
           type="button"
           aria-expanded={!collapsed}
           aria-controls={optionsId}
           onClick={() => setCollapsed((previous) => !previous)}
-          className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-sm hover:text-app-accent"
+          className="touch-target flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-sm hover:text-app-accent"
         >
           <span className="flex-1">{label}</span>
           <span className="rounded bg-app-bg px-1.5 py-0.5 text-xs tabular-nums text-app-muted">{selectedCount}/{group.lines.length}</span>
@@ -57,7 +57,7 @@ function LineGroupControl({ group, visible, searching, selection, onToggle }: Li
         {visible.map((line) => (
           <li key={line.key}>
             <label
-              className="flex cursor-pointer items-center gap-2 py-1.5 text-sm text-app-muted"
+              className="touch-target flex cursor-pointer items-center gap-2 py-1.5 text-sm text-app-muted"
               title={[...line.longNames].join('\n') || undefined}
             >
               <input
@@ -133,11 +133,7 @@ function LineOptions({
 
 export default function LineFilter({ catalog, selection, onChange, onRetry }: LineFilterProps) {
   return (
-    <section aria-labelledby="line-filter-title">
-      <h3 id="line-filter-title" className="mb-2 flex items-center gap-2 text-sm font-semibold">
-        <Route size={16} className="text-app-muted" aria-hidden="true" />
-        Línies ferroviàries
-      </h3>
+    <div>
       {catalog.status === 'ready' && (
         <LineOptions groups={catalog.groups} selection={selection} onChange={onChange} />
       )}
@@ -152,6 +148,6 @@ export default function LineFilter({ catalog, selection, onChange, onRetry }: Li
           </button>
         </div>
       )}
-    </section>
+    </div>
   )
 }

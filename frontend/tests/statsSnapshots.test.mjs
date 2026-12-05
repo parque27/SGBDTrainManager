@@ -31,9 +31,9 @@ test('formats daily estimates and calculates delayed share from a single valid d
   assert.equal(formatStatsCount(1210, true), '≈ 1.210')
   assert.equal(formatStatsCount(0, true), '≈ 0')
   assert.equal(delayedShare({ ...today, over_15_min_now: 1 }).percent.replace(/\s/g, ''), '2,7%')
-  assert.deepEqual(delayedShare(zeros), { inconsistent: false, percent: null })
-  assert.deepEqual(delayedShare({ ...zeros, over_15_min_now: 2 }), { inconsistent: true, percent: null })
-  assert.deepEqual(delayedShare({ ...today, over_15_min_now: 38 }), { inconsistent: true, percent: null })
+  assert.deepEqual(delayedShare(zeros), { inconsistent: false, percent: null, fraction: null, remaining: 0 })
+  assert.deepEqual(delayedShare({ ...zeros, over_15_min_now: 2 }), { inconsistent: true, percent: null, fraction: null, remaining: null })
+  assert.deepEqual(delayedShare({ ...today, over_15_min_now: 38 }), { inconsistent: true, percent: null, fraction: null, remaining: null })
 })
 
 test('requires a valid zoned minute and compares snapshots at Madrid midnight', () => {
@@ -85,4 +85,13 @@ test('resolves catalog identity independently from color ambiguity', () => {
   assert.equal(conflict.color, null)
   assert.equal(conflict.evolution.operator, 'renfe')
   assert.deepEqual(lineCatalogInfo(routes, lines[4]), { color: null, evolution: null })
+})
+
+test('the expanded delay share uses both counts from the same snapshot', () => {
+  const snapshot = { ...today, trains_now: 20, over_15_min_now: 5 }
+  assert.deepEqual({ ...delayedShare(snapshot), percent: undefined }, {
+    inconsistent: false, percent: undefined, fraction: 0.25, remaining: 15,
+  })
+  assert.equal(delayedShare({ ...snapshot, over_15_min_now: 0 }).fraction, 0)
+  assert.equal(delayedShare({ ...snapshot, over_15_min_now: 20 }).remaining, 0)
 })

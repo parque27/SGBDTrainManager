@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { DotItemDotProps } from 'recharts'
-import { delayMetrics, formatDelayInterval, formatDelayMinutes, formatDelayTime } from '../../utils/delaySeries'
+import { delayMetrics, formatDelayInterval, formatDelayMinutes, formatDelayTime, chartTickBudget } from '../../utils/delaySeries'
 import type { DelayBucket, DelayMetric } from '../../utils/delaySeries'
 
 interface DelayChartProps {
@@ -13,7 +14,8 @@ interface DelayChartProps {
 export default function DelayChart({ buckets, end, bucket, visible }: DelayChartProps) {
   const first = buckets[0].time
   const singleTime = first === end
-  const stride = Math.max(1, Math.ceil(buckets.length / 6))
+  const [tickBudget, setTickBudget] = useState(4)
+  const stride = Math.max(1, Math.ceil(buckets.length / tickBudget))
   const ticks = buckets.filter((_, index) => index % stride === 0).map(({ time }) => time)
 
   function isolatedDot({ cx, cy, index, stroke, dataKey }: DotItemDotProps) {
@@ -24,7 +26,7 @@ export default function DelayChart({ buckets, end, bucket, visible }: DelayChart
 
   return (
     <div className="delay-chart min-w-0" aria-label="Evolució dels retards per interval">
-      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} onResize={(width) => setTickBudget(chartTickBudget(width, 8))}>
         <LineChart data={buckets} margin={{ left: 0, right: 16, top: 8, bottom: 0 }}>
           <CartesianGrid stroke="currentColor" strokeOpacity={0.12} vertical={false} />
           <XAxis
@@ -45,7 +47,7 @@ export default function DelayChart({ buckets, end, bucket, visible }: DelayChart
               const point = active ? buckets.find(({ time }) => time === Number(label)) : undefined
               if (!point) return null
               return (
-                <div className="space-y-1 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs">
+                <div className="space-y-1 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-xs [overflow-wrap:anywhere]">
                   <p>{formatDelayInterval(point.time, bucket, end)}</p>
                   {visible.map((metric) => (
                     <p key={metric} style={{ color: delayMetrics[metric].color }}>

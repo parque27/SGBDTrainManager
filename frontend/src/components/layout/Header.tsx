@@ -6,8 +6,9 @@ interface HeaderProps {
   onToggleSidebar: () => void
   sidebarOpen: boolean
   sidebarCovered: boolean
+  inert: boolean
   connected: boolean
-  connectionLabel: string
+  connectionLabel: { full: string; compact: string }
   clock: Clock | null
   preference: ThemePreference
   changePreference: (theme: ThemePreference) => void
@@ -24,16 +25,16 @@ const statusLabels = { playing: 'En reproducció', paused: 'En pausa', finished:
 const themeIcons = { dark: Moon, light: Sun, system: Monitor }
 
 export default function Header({
-  onToggleSidebar, sidebarOpen, sidebarCovered, connected, connectionLabel, clock, preference, changePreference,
+  onToggleSidebar, sidebarOpen, sidebarCovered, inert, connected, connectionLabel, clock, preference, changePreference,
 }: HeaderProps) {
   const ThemeIcon = themeIcons[preference]
   return (
-    <header className="relative z-50 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-app-border bg-app-panel px-2 py-2 sm:px-4">
-      <div className="flex items-center gap-2 sm:gap-3">
-        <button type="button" onClick={onToggleSidebar} disabled={sidebarCovered} className="icon-control disabled:opacity-50"
+    <header inert={inert} className="dashboard-header relative z-50 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-app-border bg-app-panel px-2 py-2 sm:px-4">
+      <div className="header-brand flex items-center gap-2 sm:gap-3">
+        <button id="filters-toggle" type="button" onClick={onToggleSidebar} disabled={sidebarCovered} className="icon-control touch-target disabled:opacity-50"
           title="Mostrar o ocultar filtres" aria-label="Mostrar o ocultar filtres"
           aria-expanded={sidebarOpen} aria-controls="dashboard-filters">
-          <PanelLeft size={18} />
+          <PanelLeft size={18} aria-hidden="true" />
         </button>
         <div className="flex items-center gap-2">
           <span className="hidden rounded-lg border border-app-accent/25 bg-app-accent/10 p-2 text-app-accent sm:block">
@@ -46,35 +47,34 @@ export default function Header({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4">
-        <div role="status" title={connectionLabel}
-          className="flex items-center gap-2 rounded-full border border-app-border bg-app-bg px-2 py-1 text-xs text-app-muted sm:px-3">
-          <Radio size={14} className={connected ? 'text-app-success' : 'text-app-warning'} aria-hidden="true" />
-          <span className="sr-only lg:not-sr-only">{connectionLabel}</span>
+      <div className="header-readouts flex flex-wrap items-center gap-2 sm:gap-4">
+        <div role="status" title={connectionLabel.full}
+          className="header-connection flex items-center gap-1.5 rounded-full border border-app-border bg-app-bg px-2 py-1 text-xs text-app-muted sm:px-3">
+          <Radio size={14} className={connected ? 'shrink-0 text-app-success' : 'shrink-0 text-app-warning'} aria-hidden="true" />
+          <span className="lg:hidden">{connectionLabel.compact}</span>
+          <span className="hidden lg:inline">{connectionLabel.full}</span>
         </div>
-        <label className="flex items-center gap-1.5 text-app-muted">
+        <label className="header-theme flex items-center gap-1.5 text-app-muted">
           <ThemeIcon size={16} aria-hidden="true" className="hidden sm:block" />
           <span className="sr-only">Tema</span>
           <select value={preference} onChange={(event) => changePreference(event.target.value as ThemePreference)}
-            className="rounded-md border bg-app-bg px-1.5 py-1.5 text-xs text-app-text">
+            className="touch-target rounded-md border bg-app-bg px-1.5 py-1.5 text-xs text-app-text">
             <option value="dark">Fosc</option>
             <option value="light">Clar</option>
             <option value="system">Sistema</option>
           </select>
         </label>
-        <div className="flex items-center gap-2 border-l border-app-border pl-2 sm:pl-4">
-          <Clock3 size={17} className="hidden text-app-accent sm:block" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] leading-tight text-app-muted">
-              Simulació{clock ? ` · ×${speedFormat.format(clock.speed)}` : ''}
-              {clock && <span className="hidden sm:inline"> · {statusLabels[clock.status]}</span>}
+        <div className="header-clock flex min-w-0 items-center gap-x-2 gap-y-1 sm:border-l sm:border-app-border sm:pl-4">
+          <Clock3 size={17} className="hidden shrink-0 text-app-accent sm:block" aria-hidden="true" />
+          <div className="clock-readout">
+            <p className="text-xs leading-tight text-app-muted">
+              Simulació{clock ? ` · ×${speedFormat.format(clock.speed)} · ${statusLabels[clock.status]}` : ''}
             </p>
             <p className="text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm">
-              {clock ? <time dateTime={clock.simulated_at} title={`Hora simulada · Europe/Madrid · ${statusLabels[clock.status]}`}>
+              {clock ? <time dateTime={clock.simulated_at} title="Hora simulada · Europe/Madrid">
                 {simulatedDate.format(new Date(clock.simulated_at))}
               </time> : '—'}
             </p>
-            {clock && <p className="text-[10px] leading-tight text-app-muted sm:hidden">{statusLabels[clock.status]}</p>}
           </div>
         </div>
       </div>

@@ -72,7 +72,7 @@ export default function TrainReliability({ trainNumber, clock, dataWindow }: Tra
 
   return (
     <details className="border-t border-app-border pt-3 text-sm" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-semibold">Fiabilitat històrica</summary>
+      <summary className="touch-target cursor-pointer content-center font-semibold">Fiabilitat històrica</summary>
       {expanded && (
         <div className="mt-3 space-y-3">
           {!trainNumber ? (

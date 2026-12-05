@@ -23,7 +23,7 @@ export default function ServiceFilter({ selection, onChange }: ServiceFilterProp
         subject="els serveis"
       />
       {services.map((service) => (
-        <label key={service} className="flex cursor-pointer items-center gap-3 text-sm text-app-muted">
+        <label key={service} className="touch-target flex cursor-pointer items-center gap-3 text-sm text-app-muted">
           <input
             type="checkbox"
             checked={isSelected(selection, service)}

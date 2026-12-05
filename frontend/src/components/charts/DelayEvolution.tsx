@@ -77,6 +77,7 @@ export default function DelayEvolution({
   const differentIntervals = view?.latest.average && view.latest.maximum && view.latest.average !== view.latest.maximum
   const filterLabels = [service ? serviceLabels[service] : 'Tots els serveis',
     appliedOperator ? formatOperator(appliedOperator) : 'Tots els operadors', line?.name ?? 'Totes les línies']
+  const announceStatus = !simulatedAt || Boolean(error) || !view
   const status = !simulatedAt ? 'Esperant la connexió amb la simulació…'
     : error ? `${networkRequestError(error)}${retrying ? ' Es tornarà a provar després de l’espera.' : ''}`
     : !view ? 'Carregant les estadístiques…'
@@ -86,7 +87,7 @@ export default function DelayEvolution({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 text-xs text-app-muted lg:grid-cols-5">
+      <div className="delay-filters grid gap-3 text-xs text-app-muted">
         <label>Servei
           <select className={statsSelectClass} value={service} onChange={(event) => {
             const next = event.target.value as Service | ''
@@ -127,7 +128,7 @@ export default function DelayEvolution({
         {delayMetricKeys.map((metric) => (
           <button type="button" key={metric} aria-pressed={visibleMetrics.includes(metric)}
             disabled={visibleMetrics.length === 1 && visibleMetrics.includes(metric)}
-            className="rounded-md border border-app-border px-2.5 py-1 text-app-muted hover:bg-app-surface aria-pressed:bg-app-surface aria-pressed:text-app-text"
+            className="touch-target rounded-md border border-app-control px-2.5 py-1 text-app-muted hover:bg-app-surface aria-pressed:border-app-accent aria-pressed:bg-app-surface aria-pressed:text-app-text"
             onClick={() => setVisibleMetrics((visible) => toggleDelayMetric(visible, metric))}>
             {delayMetrics[metric].label}
           </button>
@@ -136,7 +137,7 @@ export default function DelayEvolution({
       {catalog.status === 'loading' && <p className="mt-2 text-xs text-app-muted">Carregant el catàleg de línies…</p>}
       {catalog.status === 'error' && <button type="button" className="mt-2 text-xs text-app-warning underline"
         onClick={onRetryCatalog}>Reintentar la càrrega del catàleg de línies</button>}
-      {status && <p role="status" className={`mt-2 text-sm ${error ? 'text-app-warning' : 'text-app-muted'}`}>{status}</p>}
+      {status && <p role={announceStatus ? 'status' : undefined} className={`mt-2 text-sm ${error ? 'text-app-warning' : 'text-app-muted'}`}>{status}</p>}
       {view && <div className="mt-3 space-y-2">
         <p className="text-xs text-app-muted">
           Consulta del {formatDelayDate(view.end)} · Període {formatDelayTime(view.start)}–{formatDelayTime(view.end)} (hora de Barcelona)

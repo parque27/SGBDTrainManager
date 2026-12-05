@@ -93,8 +93,7 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
   }
 
   return (
-    <section aria-labelledby="train-search-heading" className="rounded-xl border border-app-border bg-app-surface/50 p-3">
-      <h3 id="train-search-heading" className="mb-3 text-sm font-semibold">El meu tren</h3>
+    <div className="rounded-xl border border-app-border bg-app-surface/50 p-3">
       <form className="space-y-2" onSubmit={(event) => void submit(event)}>
         <label className="block space-y-1 text-xs text-app-muted">
           <span>Mode de cerca</span>
@@ -104,7 +103,7 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
               clearResults()
               setMode(event.target.value as SearchMode)
             }}
-            className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm text-app-text"
+            className="touch-target w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm text-app-text"
           >
             {Object.entries(modes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
@@ -123,12 +122,12 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
               placeholder={modes[mode]}
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              className="w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
+              className="touch-target w-full rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm"
             />
             <button
               type="submit"
               disabled={!input.trim()}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-app-accent px-3 py-2 text-sm font-bold text-app-on-accent not-disabled:hover:brightness-110 disabled:bg-app-surface disabled:text-app-muted"
+              className="touch-target flex w-full items-center justify-center gap-2 rounded-lg bg-app-accent px-3 py-2 text-sm font-bold text-app-on-accent not-disabled:hover:brightness-110 disabled:bg-app-surface disabled:text-app-muted"
             >
               <Search size={16} aria-hidden="true" /> Cerca
             </button>
@@ -152,6 +151,6 @@ export default function TrainSearchForm({ positions, cycle, selection, onSelect,
         <TrainSearchResults result={state.result} query={state.query} expanded={expanded}
           positions={positions} matchesCycle={state.cycle === cycle} selection={selection} onSelect={onSelect} />
       )}
-    </section>
+    </div>
   )
 }

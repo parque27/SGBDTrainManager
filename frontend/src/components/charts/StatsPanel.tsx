@@ -19,6 +19,7 @@ type StatsTab = typeof tabs[number]['id']
 
 interface StatsPanelProps extends PanelControls {
   alongsideIncidents: boolean
+  queryExpanded: boolean
   requested: boolean
   simulatedAt: string | null
   epoch: number
@@ -26,7 +27,7 @@ interface StatsPanelProps extends PanelControls {
   onRetryCatalog: () => void
 }
 
-export default function StatsPanel({ alongsideIncidents, requested, simulatedAt, epoch, catalog, onRetryCatalog, ...controls }: StatsPanelProps) {
+export default function StatsPanel({ alongsideIncidents, queryExpanded, requested, simulatedAt, epoch, catalog, onRetryCatalog, ...controls }: StatsPanelProps) {
   const { expanded, maximized, covered } = controls
   const [tab, setTab] = useState<StatsTab>('summary')
   const [filters, setFilters] = useState<EvolutionFilters>({ service: '', operator: '', lineKey: '' })
@@ -50,14 +51,14 @@ export default function StatsPanel({ alongsideIncidents, requested, simulatedAt,
 
   return (
     <section aria-labelledby="stats-title" data-maximized={maximized} inert={covered}
-      className={`workspace-panel flex shrink-0 flex-col border-t border-app-border bg-app-panel ${covered ? 'invisible' : ''} ${alongsideIncidents ? 'max-h-[36dvh]' : 'max-h-[47dvh]'}`}>
+      className={`workspace-panel stats-panel flex shrink-0 flex-col border-t border-app-border bg-app-panel ${covered ? 'invisible' : ''} ${alongsideIncidents ? 'max-h-[36dvh]' : 'max-h-[47dvh]'}`}>
       <PanelHeading id="stats" label="Estadístiques" icon={<ChartNoAxesCombined size={17} aria-hidden="true" className="shrink-0 text-app-accent" />} {...controls} />
-      <div id="stats-content" hidden={!expanded} className="min-h-0 overflow-auto border-t border-app-border">
-        <div role="tablist" aria-label="Estadístiques" className="flex flex-wrap gap-x-3 border-b border-app-border px-4">
+      <div id="stats-content" hidden={!expanded} className="panel-scroll min-h-0 overflow-y-auto overscroll-contain border-t border-app-border">
+        <div role="tablist" aria-label="Estadístiques" className="stats-tabs flex shrink-0 gap-x-3 border-b border-app-border px-3 sm:px-4">
           {tabs.map(({ id, label }, index) => (
             <button key={id} id={`stats-tab-${id}`} type="button" role="tab" aria-selected={tab === id}
               aria-controls={`stats-pane-${id}`} tabIndex={tab === id ? 0 : -1}
-              className="border-b-2 border-transparent py-2 text-sm text-app-muted hover:text-app-text aria-selected:border-app-accent aria-selected:text-app-text focus-visible:outline-app-accent"
+              className="touch-target border-b-2 border-transparent py-2 text-sm text-app-muted hover:text-app-text aria-selected:border-app-accent aria-selected:text-app-text focus-visible:outline-app-accent"
               onClick={() => setTab(id)} onKeyDown={(event) => onTabKey(event, index)}>
               {label}
             </button>
@@ -66,11 +67,11 @@ export default function StatsPanel({ alongsideIncidents, requested, simulatedAt,
         {tabs.map(({ id }) => {
           const active = requested && tab === id
           const enabled = expanded && tab === id
-          const suspended = covered || !expanded
+          const suspended = covered || !queryExpanded
           return (
             <div key={id} id={`stats-pane-${id}`} role="tabpanel" aria-labelledby={`stats-tab-${id}`}
-              hidden={!enabled} tabIndex={0} className="px-4 py-3 focus-visible:outline-app-accent">
-              {id === 'summary' && <DailySummary {...{ active, enabled, suspended, simulatedAt, epoch }} />}
+              hidden={!enabled} tabIndex={0} className={`stats-pane px-3 py-3 focus-visible:outline-app-accent sm:px-4 ${id === 'ranking' ? 'ranking-pane' : ''}`}>
+              {id === 'summary' && <DailySummary {...{ active, enabled, suspended, simulatedAt, epoch, maximized }} />}
               {id === 'evolution' && <DelayEvolution {...{ active, enabled, suspended, simulatedAt, epoch, catalog, onRetryCatalog, filters }} onFilters={setFilters} />}
               {id === 'ranking' && <LineRankings {...{ active, enabled, suspended, simulatedAt, epoch, catalog }} onEvolution={(line) => {
                 setFilters({ service: '', ...line })

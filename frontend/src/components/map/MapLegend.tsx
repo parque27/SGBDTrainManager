@@ -10,10 +10,10 @@ export default function MapLegend({ theme }: { theme: ColorTheme }) {
   const train = <TrainFront size={17} fill={neutralTrainColor} color={trainOutlineColor} aria-hidden="true" />
   return (
     <details className="map-card map-legend group w-max max-w-full text-xs">
-      <summary className="flex list-none items-center gap-2 rounded-xl px-2.5 py-2 font-semibold">
+      <summary className="touch-target flex list-none items-center gap-2 rounded-xl px-2.5 py-2 font-semibold text-app-text">
         Llegenda <ChevronDown size={14} className="group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <ul className="grid gap-2 border-t border-app-border px-2.5 py-2.5 text-app-muted" style={{
+      <ul className="map-legend-items grid gap-2 border-t border-app-border px-2.5 py-2.5 text-app-muted" style={{
         '--rail': colors.track, '--station': colors.station, '--station-edge': colors.stationBorder,
         '--selected': colors.selection,
       } as CSSProperties}>

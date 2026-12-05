@@ -1,7 +1,7 @@
 import { requestErrorMessage } from '../../api/http'
 import { formatDelayDate } from '../../utils/delaySeries'
 
-export const statsSelectClass = 'mt-1 block w-full min-w-0 rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text focus-visible:outline-app-accent disabled:opacity-60'
+export const statsSelectClass = 'touch-target mt-1 block w-full min-w-0 rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text focus-visible:outline-app-accent disabled:opacity-60'
 
 interface StatsStatusProps {
   connected: boolean

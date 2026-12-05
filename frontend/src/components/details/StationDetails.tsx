@@ -56,7 +56,7 @@ export default function StationDetails({
           </div>
         ))}
       </dl>
-      <button type="button" onClick={onCenter} disabled={!coordinates} className="flex items-center gap-2 rounded-lg border border-app-border px-3 py-1.5 text-sm hover:bg-app-surface disabled:opacity-50">
+      <button type="button" onClick={onCenter} disabled={!coordinates} className="touch-target flex items-center gap-2 rounded-lg border border-app-border px-3 py-1.5 text-sm hover:bg-app-surface disabled:opacity-50">
         <Crosshair size={16} aria-hidden="true" /> Centrar estació
       </button>
       {!coordinates && <p className="text-xs text-app-muted">Posició de l’estació no disponible.</p>}
@@ -71,7 +71,7 @@ export default function StationDetails({
           <button
             key={id} type="button" aria-pressed={tab === id}
             onClick={() => setTab(id)}
-            className="flex-1 border-b-2 border-transparent px-1 py-2 text-xs text-app-muted hover:bg-app-surface aria-pressed:border-app-accent aria-pressed:text-app-text"
+            className="touch-target flex-1 border-b-2 border-transparent px-1 py-2 text-xs text-app-muted hover:bg-app-surface aria-pressed:border-app-accent aria-pressed:text-app-text"
           >{label}</button>
         ))}
       </div>
@@ -88,10 +88,10 @@ export default function StationDetails({
           </select>
         </label>
       )}
-      <div role="status" className="space-y-1 text-xs text-app-muted">
+      <div className="space-y-1 text-xs text-app-muted">
         {value && <p>Minut de la consulta · {formatTrainTime(value.at)}</p>}
         {!connected && <p className="text-app-warning">El directe no està disponible.</p>}
-        {connected && Boolean(error) && <p className="text-app-warning">{networkRequestError(error)}</p>}
+        {connected && Boolean(error) && <p role="status" className="text-app-warning">{networkRequestError(error)}</p>}
         {stale && <p className="text-app-warning">{connected && !error ? 'Dades d’un minut anterior. Actualitzant…' : 'Dades desactualitzades.'}</p>}
         {connected && !value && !error && <p>Carregant dades del minut simulat…</p>}
       </div>

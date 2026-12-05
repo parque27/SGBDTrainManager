@@ -18,7 +18,7 @@ import PanelHeading from '../layout/PanelHeading'
 import type { PanelControls } from '../layout/PanelHeading'
 
 const tabs = { active: 'Incidències actives', detected: 'Retards detectats' } as const
-const actionClass = 'rounded-md border border-app-border px-2.5 py-1 text-xs hover:bg-app-surface focus-visible:outline-app-accent'
+const actionClass = 'touch-target rounded-md border border-app-border px-2.5 py-1 text-xs hover:bg-app-surface focus-visible:outline-app-accent'
 
 interface LocationProps {
   positions: LivePositions | null
@@ -132,14 +132,14 @@ export default function IncidentsPanel({
         onToggleExpanded={onToggleExpanded} onToggleMaximized={onToggleMaximized}
         icon={<TriangleAlert size={17} aria-hidden="true" className="shrink-0 text-app-warning" />}
         count={active.data && !active.stale && <span className="rounded-full bg-app-warning/10 px-2 py-0.5 text-xs font-medium text-app-warning">{active.data.count} actives</span>} />
-      <div id="incidents-content" hidden={!expanded} className="min-h-0 overflow-y-auto border-t border-app-border px-4 py-2">
+      <div id="incidents-content" hidden={!expanded} className="panel-scroll min-h-0 overflow-y-auto overscroll-contain border-t border-app-border px-3 py-2 sm:px-4">
         {expanded && (
           <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="incident-toolbar flex flex-wrap items-center gap-x-4 gap-y-2">
               <div role="group" aria-label="Apartats d’incidències" className="flex flex-wrap gap-1">
                 {(Object.keys(tabs) as IncidentsTab[]).map((key) => (
                   <button key={key} type="button" aria-pressed={tab === key} onClick={() => onTab(key)}
-                    className={`rounded-md px-2.5 py-1 text-sm hover:bg-app-surface ${tab === key ? 'bg-app-surface text-app-accent' : 'text-app-muted'}`}>
+                    className={`touch-target rounded-md px-2.5 py-1 text-sm hover:bg-app-surface ${tab === key ? 'bg-app-surface text-app-accent underline underline-offset-4' : 'text-app-muted'}`}>
                     {tabs[key]}
                   </button>
                 ))}
@@ -161,7 +161,7 @@ export default function IncidentsPanel({
                 Fins a 20 deteccions del dia simulat en què un viatge ha arribat a 15 minuts de retard o més. El retard pot haver canviat des de la detecció.
               </p>
             )}
-            <div role="status" className="my-2 space-y-1 text-xs">
+            <div className="my-2 space-y-1 text-xs">
               {data && (
                 <p className="text-app-muted">
                   Minut de consulta · <time dateTime={data.simulated_at}>{formatTrainTime(data.simulated_at)}</time>
@@ -170,9 +170,9 @@ export default function IncidentsPanel({
                     : `${data.count} deteccions retornades`}
                 </p>
               )}
-              {!connected && <p className="text-app-warning">Directe no disponible. Esperant la reconnexió…</p>}
+              {!connected && <p role="status" className="text-app-warning">Directe no disponible. Esperant la reconnexió…</p>}
               {connected && Boolean(error) && (
-                <p className="text-app-warning">
+                <p role="status" className="text-app-warning">
                   Error de càrrega · {networkRequestError(error)}{' '}
                   {retryAt && <>Reintent a partir de les <time dateTime={new Date(retryAt).toISOString()}>{formatTrainTime(new Date(retryAt).toISOString())}</time>.</>}
                 </p>

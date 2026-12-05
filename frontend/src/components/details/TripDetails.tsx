@@ -32,7 +32,7 @@ function TripDelaysSection({ tripId }: { tripId: string }) {
   return (
     <section className="space-y-2 border-t border-app-border pt-3">
       <button type="button" aria-expanded={expanded} aria-controls="trip-delay-content"
-        className="w-full rounded-md border border-app-border px-2 py-1.5 text-left text-sm hover:bg-app-surface"
+        className="touch-target w-full rounded-md border border-app-border px-2 py-1.5 text-left text-sm hover:bg-app-surface"
         onClick={() => setExpanded((open) => !open)}>
         Evolució del retard
       </button>

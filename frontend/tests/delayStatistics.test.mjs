@@ -1,3 +1,4 @@
+import { chartTickBudget } from '../src/utils/delaySeries.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { delayRequest, matchesDelayRequest } from '../src/utils/delayQuery.ts'
@@ -84,4 +85,11 @@ test('uses one endpoint per filter identity and verifies the returned filters an
   assert.equal(matchesDelayRequest(series({ bucket_min: 60, filters: line.filters }), combined), false)
   assert.equal(matchesDelayRequest(series({ filters: { ...line.filters, province: 'GIRONA' } }), line), false)
   assert.equal(delayRequest({}, 15).path, '/stats/delay?bucket_min=15')
+})
+
+test('chart tick budgets follow the available width without changing series data', () => {
+  assert.equal(chartTickBudget(0, 8), 2)
+  assert.equal(chartTickBudget(296, 8), 3)
+  assert.equal(chartTickBudget(520, 6), 6)
+  assert.equal(chartTickBudget(1200, 8), 8)
 })
