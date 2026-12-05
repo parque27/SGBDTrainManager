@@ -65,21 +65,55 @@ Full contract (parameters, response models, errors) at http://localhost:8080/doc
 | `GET /trips/{trip_id}/delays` | PostgreSQL + cache | Delay reported each minute (chart). |
 | `GET /stations/{station_id}/departures?at=` | PostgreSQL + cache + Redis | Departures board. Live: simulated clock + `live:delays`; with `at`: time travel. |
 | `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | PostgreSQL + cache | % of trips over 5 min late (`train_reliability()`). |
+| `GET /trains/{train_id}/trail` | Redis (`trail:{id}`) | Last 30 positions of a train, oldest first. |
+| `GET /incidents/active?type=` | Redis (`sim:incidents`) | Official incidents active in the simulated minute. |
+| `GET /incidents/detected?limit=` | Redis (`events:trains`) | Trips that went over 15 min late today, newest first. |
+| `GET /incidents?from=&to=&type=&route_id=&operator=` | PostgreSQL + cache | Incidents overlapping a window, with their `evidence`. |
+| `GET /alerts?at=&operator=&route_id=&station_id=&include_notes=&include_not_live=` | PostgreSQL + cache | Alerts in force at a minute (default: simulated now) with their targets. |
+| `GET /stats/delay?service=&operator=&line=&bucket_min=` | Redis TimeSeries | Average and max delay of the simulated day, up to the simulated now. |
+| `GET /stats/lines/{operator}/{line}/delay` | Redis TimeSeries | The same for one line. |
+| `GET /stats/lines` | Redis (`FT.AGGREGATE`) | Delay of each line in the current minute, worst first. |
+| `GET /stats/today` | Redis (HyperLogLog, …) | Trains now, over 15 min now, distinct trains today, active incidents. |
 
 Live endpoints answer **503** when the replay is not running (no `sim:snapshot`): the API never shows a frozen or
 invented map. Clock controls need `ADMIN_TOKEN` in `.env` (empty = disabled).
 
 `bbox` is always `min_lon,min_lat,max_lon,max_lat` (e.g. `2.10,41.30,2.25,41.45`); a malformed one is 422.
 
+## Robustness
+
+- **Circuit breaker** (`cache.py`): only when Redis is unusable for everybody (connection lost, timeout, still
+  loading, wrong credentials) the server skips it for 5 s. Any other Redis error (a rejected command, out of memory on
+  a write, a full local pool…) fails only that request. Every class of `redis.exceptions` is checked in the tests. Cached endpoints go straight
+  to PostgreSQL and live endpoints answer 503 at once, instead of a 2 s timeout per request.
+- **Anti-stampede lock**: on a cache miss only one request runs the SQL (`SET lock:{key} NX PX 5000`); the others
+  wait for the cache. The lock is released with `DELEX … IFEQ token` (Redis 8.4), so a slow query never deletes
+  somebody else's lock.
+- **Rate limit** (`ratelimit.py`): `RATE_LIMIT_PER_MINUTE` requests per IP and minute (default 600, 0 = off) with one
+  `INCREX` (Redis 8.8). 429 + `Retry-After` when exceeded; never blocks when Redis is down. Behind Docker every
+  browser request arrives from the network gateway (`172.x.0.1`), so it is one counter for the whole machine: for a
+  demo with the clock above x60 set `RATE_LIMIT_PER_MINUTE=0` in `.env`.
+- **Errors**: PostgreSQL down or still loading, schema out of date, Redis down, replay stopped → 503 with what to
+  do. Bad parameters → 422 (also control characters such as NUL in the path or query, which PostgreSQL text cannot
+  hold). Unknown ids → 404. Empty search filters (`line=,`) mean no filter.
+
+Measurements (cache MISS vs HIT, live endpoints, `EXPLAIN ANALYZE`): [docs/performance.md](docs/performance.md),
+regenerated with `docker compose exec backend python -m scripts.measure`.
+
 ## Tests
 
 ```bash
-docker compose exec backend pytest
+docker compose exec backend pytest                    # 72 tests
+docker compose exec backend python -m scripts.smoke   # every endpoint once (37 checks)
 ```
+
+All the ways to check the API, with recorded results: [docs/testing.md](docs/testing.md).
 
 - `tests/test_cache.py`, `tests/test_helpers.py`: cache-aside helper, time and bbox helpers. No databases needed.
 - `tests/test_integration.py`, `tests/test_network.py`: endpoints against the real PostgreSQL and Redis.
 - `tests/test_history.py`: time travel, trips, departures (live and history) and reliability.
+- `tests/test_events.py`: incidents (counts match data/README), alerts rules, trail, charts, counters.
+- `tests/test_hardening.py`: rate limit and circuit breaker against the real Redis.
 - `tests/test_live.py`: live endpoints against the running replay (skipped if it is stopped), plus fakes for the
   503 cases, the clock validation (never writes the shared `sim:control`) and the SSE stream.
 

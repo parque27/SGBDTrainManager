@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from app.geo import BBox, feature, feature_collection, optional_bbox, point
+from app.geo import BBox, feature, feature_collection, exact_bbox, point
 from app.live import snapshot
 from app.routers.common import mark_cache
 from app.routers.live import as_set
@@ -27,7 +27,7 @@ AtParam = Annotated[datetime, Query(description="Minute to show, UTC (`2026-11-0
 async def history_positions(
     response: Response,
     at: AtParam,
-    bbox: Annotated[BBox | None, Depends(optional_bbox)],
+    bbox: Annotated[BBox | None, Depends(exact_bbox)],
     line: Annotated[str | None, Query(description="Line names, comma separated")] = None,
     service: Annotated[str | None, Query(description="`rodalies`, `regional`, `long_distance`, `fgc`")] = None,
     province: Annotated[str | None, Query(description="`BARCELONA`, `GIRONA`, `LLEIDA`, `TARRAGONA`")] = None,

@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.geo import BBox, feature, feature_collection, optional_bbox, point
+from app.geo import BBox, feature, feature_collection, exact_bbox, point
 from app.live import snapshot
 from app.schemas.common import UNAVAILABLE
 from app.schemas.live import LivePositions, TrainProperties
@@ -24,7 +24,7 @@ def as_set(value: str | None, upper: bool = False) -> set[str] | None:
 
 @router.get("/positions", response_model=LivePositions)
 async def live_positions(
-    bbox: Annotated[BBox | None, Depends(optional_bbox)],
+    bbox: Annotated[BBox | None, Depends(exact_bbox)],
     line: Annotated[str | None, Query(description="Line names, comma separated: `R1,R2,S1`")] = None,
     service: Annotated[str | None, Query(description="`rodalies`, `regional`, `long_distance`, `fgc` (comma separated)")] = None,
     province: Annotated[str | None, Query(description="`BARCELONA`, `GIRONA`, `LLEIDA`, `TARRAGONA` (comma separated)")] = None,

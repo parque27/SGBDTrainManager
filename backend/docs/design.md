@@ -95,6 +95,10 @@ Prefixes say where the answer comes from: `/live/...` = the shared clock (Redis)
 | `GET /trains/delayed?limit=` | `ZRANGE trains:by_delay … REV` | |
 | `GET /trains/search?q=&service=&province=&line=&next_station=&train_number=&trip_id=` | `FT.SEARCH idx:trains` | `q` searches `headsign` (TEXT); the rest are TAG filters. Also "trains approaching a station" (`next_station`). FGC trains have no number: search them by `trip_id` |
 | `GET /incidents/active` | `JSON.GET sim:incidents` | Official incidents active in the current minute (written in the same MULTI/EXEC as the snapshot) |
+| `GET /incidents/detected` | `XREVRANGE events:trains` | Trips over 15 min late, today (Barcelona day) up to `simulated_at` |
+| `GET /trains/{train_id}/trail` | `EXISTS train:{id}` + `LRANGE trail:{id}` (one MULTI) | 404 if the train is not running |
+| `GET /stats/delay?service=&operator=&line=` | `TS.MRANGE … GROUPBY metric REDUCE avg/max` | Recipe 17. Up to `simulated_at` |
+| `GET /stats/lines`, `GET /stats/today` | `FT.AGGREGATE idx:trains`, `PFCOUNT hll:trains:{day}` + counts in one MULTI | |
 | `GET /stats/lines/{op}/{line}/delay?service=` | `TS.RANGE ts:delay:line:…` + `ts:delay_max:…` (`TS.MRANGE … FILTER service=…` for a service) | Average and max. Always **up to `simulated_at`**, never `+` (see §8, second lap). Only the minutes already replayed; full days come from PostgreSQL |
 
 When several live keys are read for one answer: `pipeline(transaction=True)` so they all belong to the same minute.
@@ -120,7 +124,7 @@ raw text through is not possible.
 | `GET /stations/{station_id}/departures?at=` | day timetable (`stop_times`, index `(station_id, departure_time)`, PR #8) cached, + live delays `HMGET live:delays`; with `at` (time travel) the delays come from `trip_delays` | 1 h (timetable) |
 | `GET /trains/by-number/{train_number}/reliability?days=&ref_date=` | `public.train_reliability(train_number, days, ref_date)` (PR #8, #12), days 1–4; default `ref_date` = day before the simulated today | 1 h |
 | `GET /incidents?from=&to=&route_id=` | `public.incidents` | 1 h |
-| `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12) | 1 h |
+| `GET /alerts?at=` | `public.alerts` + `public.alert_targets` (PR #12), all 494 cached in one key and filtered in Python: in force = in the feed at `at` and inside its own period; without FGC `OBSERVATIONS_*` notes and RENFE `live = false` unless asked | 1 h |
 
 The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `volatile-lru`), not freshness.
 
@@ -132,7 +136,8 @@ The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `
 - bbox: `min_lon,min_lat,max_lon,max_lat`, checked and rounded to 2 decimals (~1 km) to limit the number of keys.
 - Results are encoded once with `jsonable_encoder`, so a MISS and a HIT return the same JSON.
 - Empty results are cached too (`[]`); errors are not.
-- Anti-stampede lock (`lock:{key}`, recipe 11) only if the benchmark shows concurrent misses hurt.
+- Anti-stampede lock (`lock:{key}`, recipe 11): `SET NX PX 5000`, released with `DELEX … IFEQ`; 20 concurrent misses
+  → 1 query (unit test).
 - `v1` goes to `v2` when a response format changes: the old keys expire alone.
 
 ## 7. Errors and degradation
@@ -145,8 +150,9 @@ The recorded data never changes, so TTLs only limit memory (`maxmemory 256mb`, `
 | PostgreSQL down or still running `db/init` | 503 (after 5 s, pool timeout) |
 | Redis down | query cache → PostgreSQL directly; live endpoints → 503 |
 
-Redis down today costs ~6 s per request (connect timeouts). Fix: after a Redis error, skip Redis for a few seconds
-(simple circuit breaker in `cache.py` / `live/`), so requests go straight to PostgreSQL.
+Redis down used to cost ~6 s per request (connect timeouts). Now a circuit breaker (`cache.py`, `live/client.py`)
+skips Redis for 5 s after a connection error or timeout (not after a `ResponseError`, which only fails that request): one timeout, then cached endpoints go straight to PostgreSQL (~20 ms) and live
+endpoints answer 503 at once. Measured in [performance.md](performance.md).
 
 All times in responses are UTC ISO-8601. Error body: FastAPI's `{"detail": ...}`.
 
@@ -177,12 +183,12 @@ Open:
   from its station. With #8 loaded (and the replay restarted) 222 of 223 trains get one; the remaining train (in
   Castellón) keeps its station's province.
 
-## 9. Implementation plan (one ticket per PR, created after this design is reviewed)
+## 9. Implementation plan (one ticket per PR)
 
 | PR | Scope | Depends on |
 |---|---|---|
-| 1 | API foundations (layers, schemas, validation, errors, `/meta`) + reference data: routes, shapes, stations, autocomplete, tracks | this design |
-| 2 | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, PR #10 (new fields and filters) |
-| 3 | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
-| 4 | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, PR #10 (`trail:*`, `sim:incidents`, `ts:delay_max:*`) |
-| 5 | Hardening: Redis circuit breaker, rate limit, CI pytest, Redis vs PostgreSQL benchmark, `EXPLAIN ANALYZE`, production compose | 2, 3 |
+| 1 (KAN-15, #14) | API foundations (layers, schemas, validation, errors, `/meta`) + reference data: routes, shapes, stations, autocomplete, tracks | this design |
+| 2 (KAN-16, #15) | Live: `/clock` GET/POST (+ `ADMIN_TOKEN`), `/live/events`, `/live/positions`, `/trains/{id}`, near, delayed, search | 1, PR #10 (new fields and filters) |
+| 3 (KAN-17, #16) | Time travel + trips: `/history/positions?at=`, `/history/trains/{id}/path`, `/trips/*`, departures, reliability | 1, PR #8 |
+| 4 (KAN-18, #17) | Events + stats: incidents (active + history), alerts, delay charts, trail | 2, PR #10 (`trail:*`, `sim:incidents`, `ts:delay_max:*`) |
+| 5 (KAN-19) | Hardening: Redis circuit breaker, rate limit, cache lock, measurements and `EXPLAIN ANALYZE` (production compose stays with KAN-7) | 2, 3 |

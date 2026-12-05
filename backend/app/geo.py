@@ -56,6 +56,14 @@ def optional_bbox(
     return parse_bbox(bbox) if bbox else None
 
 
+def exact_bbox(
+    bbox: Annotated[str | None, Query(description=BBOX_DESCRIPTION, examples=["2.10,41.30,2.25,41.45"])] = None,
+) -> BBox | None:
+    """For endpoints that filter in Python and have no cache key per bbox (live and history maps): not rounded,
+    so no train outside the requested box is returned."""
+    return parse_bbox(bbox, round_out=False) if bbox else None
+
+
 def required_bbox(
     bbox: Annotated[str, Query(description=BBOX_DESCRIPTION, examples=["2.10,41.30,2.25,41.45"])],
 ) -> BBox:
