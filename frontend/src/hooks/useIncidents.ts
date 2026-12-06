@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { getActiveIncidents, getDetectedEvents } from '../api/events'
 import { requestRetryWait } from '../api/http'
 import type { IncidentResource, IncidentsTab } from '../types/events'
+import { acceptIncidentSnapshot, presentIncidentSnapshot } from '../utils/incidents'
 
 type IncidentSnapshot = { simulated_at: string }
 type SnapshotLoader<T> = (signal: AbortSignal) => Promise<T>
@@ -10,11 +11,11 @@ type SnapshotLoader<T> = (signal: AbortSignal) => Promise<T>
 const retryAt: Record<IncidentsTab, number> = { active: 0, detected: 0 }
 
 function useIncidentResource<T extends IncidentSnapshot>(
-  resource: IncidentsTab, load: SnapshotLoader<T>, minute: number | null, cycle: number, suspended = false,
+  resource: IncidentsTab, load: SnapshotLoader<T>, minute: number | null, cycle: number, epoch: number, suspended = false,
 ): IncidentResource<T> {
   const enabled = minute !== null
-  const scope = useMemo(() => ({ enabled, cycle }), [enabled, cycle])
-  const [result, setResult] = useState<{ scope: typeof scope; data?: T; error?: unknown; retryAt?: number }>()
+  const scope = useMemo(() => ({ enabled, cycle, epoch }), [enabled, cycle, epoch])
+  const [result, setResult] = useState<{ scope: typeof scope; data?: T; previous?: T; error?: unknown; retryAt?: number }>()
   const wake = useRef<(() => void) | null>(null)
   const currentMinute = useEffectEvent((requestScope: typeof scope) => requestScope === scope ? minute : null)
 
@@ -63,7 +64,10 @@ function useIncidentResource<T extends IncidentSnapshot>(
         // A REST response may precede its SSE tick. Keep it until the clock catches up.
         receivedMinute = timestamp
         nextAttempt = 0
-        setResult({ scope, data })
+        setResult((previous) => {
+          const current = previous?.scope === scope ? previous : undefined
+          return { scope, ...acceptIncidentSnapshot(current ?? {}, data) }
+        })
       } catch (error) {
         if (signal.aborted || currentMinute(scope) === null) return
         const wait = requestRetryWait(error)
@@ -74,6 +78,7 @@ function useIncidentResource<T extends IncidentSnapshot>(
         setResult((previous) => ({
           scope, error, retryAt: wait === null ? undefined : retryAt[resource],
           data: previous?.scope === scope ? previous.data : undefined,
+          previous: previous?.scope === scope ? previous.previous : undefined,
         }))
       } finally {
         inFlight = false
@@ -95,8 +100,8 @@ function useIncidentResource<T extends IncidentSnapshot>(
   }, [minute, suspended])
 
   const current = scope.enabled && result?.scope === scope ? result : undefined
-  const timestamp = current?.data ? Date.parse(current.data.simulated_at) : NaN
-  const data = minute !== null && timestamp <= minute ? current?.data : undefined
+  const data = presentIncidentSnapshot(current ?? {}, minute)
+  const timestamp = data ? Date.parse(data.simulated_at) : NaN
   return {
     data,
     stale: Boolean(data && (timestamp !== minute || current?.error)),
@@ -105,10 +110,10 @@ function useIncidentResource<T extends IncidentSnapshot>(
   }
 }
 
-export function useIncidents(enabled: boolean, detectedVisible: boolean, simulatedAt: string | null, cycle: number, detectedCovered = false) {
+export function useIncidents(enabled: boolean, detectedVisible: boolean, simulatedAt: string | null, cycle: number, detectedCovered = false, epoch = 0) {
   const timestamp = simulatedAt ? Date.parse(simulatedAt) : NaN
   const minute = enabled && Number.isFinite(timestamp) ? timestamp : null
-  const active = useIncidentResource('active', getActiveIncidents, minute, cycle)
-  const detected = useIncidentResource('detected', getDetectedEvents, detectedVisible ? minute : null, cycle, detectedCovered)
+  const active = useIncidentResource('active', getActiveIncidents, minute, cycle, epoch)
+  const detected = useIncidentResource('detected', getDetectedEvents, detectedVisible ? minute : null, cycle, epoch, detectedCovered)
   return { active, detected }
 }

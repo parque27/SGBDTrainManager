@@ -97,7 +97,7 @@ export default function App() {
   const visibleIncidents = showIncidents && (!shareDock || covered || preferredPanel === 'incidents') && !detailsCoverDock
   const visibleStats = showStats && (!shareDock || covered || preferredPanel === 'stats') && !detailsCoverDock
   const incidents = useIncidents(layers.incidents, incidentsTab === 'detected',
-    connected ? clock?.simulated_at ?? null : null, cycle, maximized === 'stats' || !showIncidents)
+    connected ? clock?.simulated_at ?? null : null, cycle, maximized === 'stats' || !showIncidents, presentationEpoch)
   const incidentStations = incidents.active.data?.incidents.some(({ station_id }) => Boolean(station_id))
   const stations = useStationCatalog(catalogRequested || Boolean(incidentStations), catalogAttempt)
   const station = stationSelection ? stations.byId.get(stationSelection.id) : undefined

@@ -3,7 +3,70 @@ import type { LivePositions, LiveTrain } from '../types/live'
 import type { Route, StationFeature } from '../types/network'
 import { normalizeRouteColor } from './routeColor.ts'
 import { stationCoordinates } from './stations.ts'
-import { formatDelay } from './trainPresentation.ts'
+import { formatDelay, formatTrainTime } from './trainPresentation.ts'
+import { decodeHtmlEntities } from './htmlEntities.ts'
+
+export function formatIncidentDetails(details?: string | null): string {
+  if (!details) return ''
+  const text = decodeHtmlEntities(details)
+  const match = /^(whole trip cancelled|stops skipped)(?:; reported from (\S+) to (\S+))?$/.exec(text)
+  if (!match) return text
+  const label = match[1] === 'whole trip cancelled' ? 'Viatge complet cancel·lat.' : 'Parades suprimides.'
+  if (!match[2]) return label
+  const validUtcMinute = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(value)) return false
+    const time = Date.parse(value)
+    return Number.isFinite(time) && new Date(time).toISOString() === value.replace('Z', ':00.000Z')
+  }
+  if (!validUtcMinute(match[2]) || !validUtcMinute(match[3])) return text
+  return `${label} Notificat des de ${formatTrainTime(match[2])} fins a ${formatTrainTime(match[3])}.`
+}
+
+export function stableIncidentOrder<T>(previous: readonly T[], next: readonly T[], key: (item: T) => string): T[] {
+  const remaining = new Map(next.map((item) => [key(item), item]))
+  const ordered: T[] = []
+  for (const item of previous) {
+    const id = key(item)
+    const updated = remaining.get(id)
+    if (updated) { ordered.push(updated); remaining.delete(id) }
+  }
+  for (const item of next) if (remaining.delete(key(item))) ordered.push(item)
+  return ordered
+}
+
+const madridDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' })
+export function sameIncidentDay(a: number, b: number) {
+  return madridDay.format(a) === madridDay.format(b)
+}
+
+export function orderIncidentSnapshot<T extends { simulated_at: string }>(previous: T | undefined, next: T): T {
+  if (!previous || !sameIncidentDay(Date.parse(previous.simulated_at), Date.parse(next.simulated_at))) return next
+  if ('events' in previous && 'events' in next) {
+    const old = previous as T & { events: { id: string }[] }
+    const current = next as T & { events: { id: string }[] }
+    return { ...next, events: stableIncidentOrder(old.events, current.events, (item) => item.id) }
+  }
+  if ('incidents' in previous && 'incidents' in next) {
+    const old = previous as T & { incidents: { incident_id: string }[] }
+    const current = next as T & { incidents: { incident_id: string }[] }
+    return { ...next, incidents: stableIncidentOrder(old.incidents, current.incidents, (item) => item.incident_id) }
+  }
+  return next
+}
+
+export type IncidentSnapshots<T> = { data?: T; previous?: T }
+
+export function acceptIncidentSnapshot<T extends { simulated_at: string }>(current: IncidentSnapshots<T>, next: T): IncidentSnapshots<T> {
+  if (current.data && Date.parse(current.data.simulated_at) > Date.parse(next.simulated_at)) return current
+  return { data: orderIncidentSnapshot(current.data, next), previous: current.data }
+}
+
+export function presentIncidentSnapshot<T extends { simulated_at: string }>(snapshots: IncidentSnapshots<T>, minute: number | null): T | undefined {
+  if (minute === null) return undefined
+  const candidate = snapshots.data && Date.parse(snapshots.data.simulated_at) <= minute ? snapshots.data : snapshots.previous
+  const timestamp = candidate ? Date.parse(candidate.simulated_at) : NaN
+  return timestamp <= minute && sameIncidentDay(timestamp, minute) ? candidate : undefined
+}
 
 export const incidentTypes = {
   cancellation: { label: 'Cancel·lació', filter: 'Cancel·lacions' },

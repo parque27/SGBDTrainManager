@@ -1,5 +1,4 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { networkRequestError } from '../../api/network'
 import { useDelayStatistics } from '../../hooks/useDelayStatistics'
 import { serviceLabels, services } from '../../types/filters'
 import type { Service } from '../../types/filters'
@@ -13,7 +12,7 @@ import { groupCommercialLines } from '../../utils/routeCatalog'
 import type { CommercialLine, RouteCatalog } from '../../utils/routeCatalog'
 import { formatOperator } from '../../utils/trainPresentation'
 import { statsOperators as operators } from '../../utils/statsPresentation'
-import { statsSelectClass } from './StatsStatus'
+import { StatsQueryStatus, statsSelectClass } from './StatsStatus'
 
 const DelayChart = lazy(() => import('./DelayChart'))
 
@@ -78,12 +77,6 @@ export default function DelayEvolution({
   const differentIntervals = view?.latest.average && view.latest.maximum && view.latest.average !== view.latest.maximum
   const filterLabels = [service ? serviceLabels[service] : 'Tots els serveis',
     appliedOperator ? formatOperator(appliedOperator) : 'Tots els operadors', line?.name ?? 'Totes les línies']
-  const announceStatus = !simulatedAt || Boolean(error) || !view
-  const status = !simulatedAt ? 'Esperant la connexió amb la simulació…'
-    : error ? `${networkRequestError(error)}${retrying ? ' Es tornarà a provar després de l’espera.' : ''}`
-    : !view ? 'Carregant les estadístiques…'
-    : stale ? 'Dades desactualitzades. Actualitzant…' : null
-
   if (!enabled) return null
 
   return (
@@ -138,7 +131,9 @@ export default function DelayEvolution({
       {catalog.status === 'loading' && <p className="mt-2 text-xs text-app-muted">Carregant el catàleg de línies…</p>}
       {catalog.status === 'error' && <button type="button" className="mt-2 text-xs text-app-warning underline"
         onClick={onRetryCatalog}>Reintentar la càrrega del catàleg de línies</button>}
-      {status && <p role={announceStatus ? 'status' : undefined} className={`mt-2 text-sm ${error ? 'text-app-warning' : 'text-app-muted'}`}>{status}</p>}
+      <div className="mt-2">
+        <StatsQueryStatus connected={Boolean(simulatedAt)} hasData={Boolean(view)} {...{ error, retrying, stale }} />
+      </div>
       {view && <div className="mt-3 space-y-2">
         <p className="text-xs text-app-muted">
           Consulta del {formatDelayDate(view.end)} · Període {formatDelayTime(view.start)}–{formatDelayTime(view.end)} (hora de Barcelona)

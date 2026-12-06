@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { CircleAlert, CircleX, OctagonPause, Timer, TriangleAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleHelp, CircleX, Info, OctagonPause, Timer, TriangleAlert } from 'lucide-react'
 import { networkRequestError } from '../../api/network'
-import { decodeHtmlEntities } from '../../utils/htmlEntities'
 import type { ActiveIncidents, DetectedEvents, Incident, IncidentResource, IncidentsTab } from '../../types/events'
 import type { LivePositions, LiveTrain } from '../../types/live'
 import type { Route, StationFeature } from '../../types/network'
 import {
-  detectedLineColor, findDetectedTrain, findIncidentStation, findIncidentTrain, formatDetectedDelay,
+  detectedLineColor, findDetectedTrain, findIncidentStation, findIncidentTrain, formatDetectedDelay, formatIncidentDetails,
   incidentLine, incidentTrainLocation, incidentTypeLabel, incidentTypes, summarizeIncidents,
 } from '../../utils/incidents'
 import type { IncidentFilter } from '../../utils/incidents'
@@ -43,14 +42,23 @@ function TrainLocation({ train, positions, canIdentify, stale, onTrain }: Pick<L
   train?: LiveTrain; canIdentify: boolean; stale: boolean
 }) {
   const status = incidentTrainLocation(train, positions)
-  if (!stale && train && status === 'available') {
-    return <button type="button" className={actionClass} onClick={() => onTrain(train)}>Localitzar tren</button>
-  }
-  return <p>{!canIdentify ? 'La detecció no identifica el viatge del tren.'
+  const available = !stale && canIdentify && train && status === 'available'
+  const reason = available ? 'Tren localitzable.' : !canIdentify ? 'La detecció no identifica el viatge del tren.'
     : stale ? 'Localització en directe no disponible mentre s’actualitza la llista.'
     : status === 'updating' ? 'Actualitzant les posicions dels trens…'
     : status === 'no-position' ? 'El tren circula sense una posició disponible.'
-    : 'El tren o viatge no es pot localitzar en aquest minut.'}</p>
+    : 'El tren o viatge no es pot localitzar en aquest minut.'
+  const Icon = available ? CircleCheck : stale || status === 'updating' ? CircleAlert : CircleHelp
+  return <span className="inline-flex items-center gap-1">
+    <button type="button" className={`${actionClass} aria-disabled:opacity-60`} aria-disabled={!available}
+      onClick={() => { if (available && incidentTrainLocation(train, positions) === 'available') onTrain(train) }}>Localitzar tren</button>
+    <details className="relative">
+      <summary className="touch-target flex cursor-pointer list-none items-center justify-center rounded-md px-1 focus-visible:outline-app-accent" aria-label={`Disponibilitat: ${reason}`}>
+        <Icon size={16} aria-hidden="true" className={available ? 'text-app-success' : stale || status === 'updating' ? 'text-app-warning' : 'text-app-muted'} />
+      </summary>
+      <span className="absolute left-0 z-20 w-56 rounded-md border border-app-border bg-app-panel p-2 text-app-text shadow-lg">{reason}</span>
+    </details>
+  </span>
 }
 
 function TripAction({ tripId, onTrip }: { tripId: string; onTrip: LocationProps['onTrip'] }) {
@@ -86,31 +94,32 @@ function IncidentCard({ incident, routes, location, snapshotTrains, stale }: {
 }) {
   const line = incidentLine(incident, routes)
   const stationName = incident.station_name || findIncidentStation(incident, location.stations)?.properties.name
-  const Icon = incident.type === 'cancellation' ? CircleX : incident.type === 'unexpected_stop' ? OctagonPause : CircleAlert
+  const Icon = incident.type === 'cancellation' ? CircleX : incident.type === 'unexpected_stop' ? OctagonPause : incident.type === 'alert' ? Info : CircleHelp
+  const color = incident.type === 'cancellation' ? 'text-app-error border-l-app-error' : incident.type === 'unexpected_stop' ? 'text-app-warning border-l-app-warning' : incident.type === 'alert' ? 'text-app-accent border-l-app-accent' : 'text-app-muted border-l-app-muted'
   const hasTrain = Boolean(incident.train_id || incident.trip_id)
   return (
-    <li className="rounded-xl border border-app-border bg-app-bg/50 p-3 text-sm [overflow-wrap:anywhere]">
+    <li className={`rounded-xl border border-app-border border-l-4 bg-app-bg/50 p-3 text-sm [overflow-wrap:anywhere] ${color.split(' ')[1]}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="flex items-center gap-2 font-semibold">
-          <Icon size={16} aria-hidden="true" className={Icon === CircleX ? 'text-app-error' : 'text-app-warning'} />
+          <Icon size={16} aria-hidden="true" className={color.split(' ')[0]} />
           {incidentTypeLabel(incident.type)}
         </h3>
         {incident.operator && <span className="text-xs text-app-muted">{formatOperator(incident.operator)}</span>}
         {line.name && <TrainLineBadge line={line.name} color={line.color} />}
       </div>
       {(stationName || incident.station_id) && <p className="mt-1 text-app-muted">Estació · {stationName || incident.station_id}</p>}
-      {incident.details && <p className="mt-1 whitespace-pre-wrap">{decodeHtmlEntities(incident.details)}</p>}
+      {incident.details && <p className="mt-1 whitespace-pre-wrap">{formatIncidentDetails(incident.details)}</p>}
       <div className="mt-2 space-y-0.5 text-xs text-app-muted">
         {incident.start && <p>Inici · <time dateTime={incident.start}>{formatTrainTime(incident.start)}</time></p>}
         <p>Final · {incident.end ? <time dateTime={incident.end}>{formatTrainTime(incident.end)}</time> : 'Sense hora de finalització'}</p>
         {incident.train_id && <p>Tren · {incident.train_id}</p>}
         {incident.trip_id && <p>Viatge · {incident.trip_id}</p>}
       </div>
-      {(hasTrain || (!stale && incident.station_id)) && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-app-muted">
+      {(hasTrain || incident.station_id) && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-app-muted">
         {hasTrain && <TrainLocation {...location} canIdentify stale={stale}
           train={stale ? undefined : findIncidentTrain(incident, snapshotTrains)} />}
         {incident.trip_id && <TripAction tripId={incident.trip_id} onTrip={location.onTrip} />}
-        {!stale && incident.station_id && <StationLocation {...location} incident={incident} />}
+        {incident.station_id && <StationLocation {...location} incident={incident} />}
       </div>}
     </li>
   )
@@ -131,7 +140,7 @@ export default function IncidentsPanel({
       <PanelHeading id="incidents" label="Incidències" expanded={expanded} maximized={maximized} covered={covered}
         onToggleExpanded={onToggleExpanded} onToggleMaximized={onToggleMaximized}
         icon={<TriangleAlert size={17} aria-hidden="true" className="shrink-0 text-app-warning" />}
-        count={active.data && !active.stale && <span className="rounded-full bg-app-warning/10 px-2 py-0.5 text-xs font-medium text-app-warning">{active.data.count} actives</span>} />
+        count={active.data && <span className="rounded-full bg-app-warning/10 px-2 py-0.5 text-xs font-medium tabular-nums text-app-warning" title={active.stale ? 'Últim minut consultat' : 'Minut actual'}>{active.data.count} actives <span aria-hidden="true">{active.stale ? '◷' : '·'}</span>{active.stale && <span className="sr-only"> · últim minut consultat</span>}</span>} />
       <div id="incidents-content" hidden={!expanded} className="panel-scroll min-h-0 overflow-y-auto overscroll-contain border-t border-app-border px-3 py-2 sm:px-4">
         {expanded && (
           <>
@@ -161,7 +170,7 @@ export default function IncidentsPanel({
                 Fins a 20 deteccions del dia simulat en què un viatge ha arribat a 15 minuts de retard o més. El retard pot haver canviat des de la detecció.
               </p>
             )}
-            <div className="my-2 space-y-1 text-xs">
+            <div className="my-2 text-xs">
               {data && (
                 <p className="text-app-muted">
                   Minut de consulta · <time dateTime={data.simulated_at}>{formatTrainTime(data.simulated_at)}</time>
@@ -170,15 +179,10 @@ export default function IncidentsPanel({
                     : `${data.count} deteccions retornades`}
                 </p>
               )}
-              {!connected && <p role="status" className="text-app-warning">Directe no disponible. Esperant la reconnexió…</p>}
-              {connected && Boolean(error) && (
-                <p role="status" className="text-app-warning">
-                  Error de càrrega · {networkRequestError(error)}{' '}
-                  {retryAt && <>Reintent a partir de les <time dateTime={new Date(retryAt).toISOString()}>{formatTrainTime(new Date(retryAt).toISOString())}</time>.</>}
-                </p>
-              )}
-              {stale && <p className="text-app-warning">Dades desactualitzades. {error ? 'Pendent d’una consulta correcta.' : 'Actualitzant al minut simulat…'}</p>}
-              {connected && !data && !error && <p className="text-app-muted">Carregant les dades del minut simulat…</p>}
+              <p className={error || !connected ? 'text-app-warning' : 'text-app-muted'}>
+                {!connected ? 'Sense connexió' : error ? `Error de consulta${data ? ' · Dades desactualitzades' : ''} · ${networkRequestError(error)}` : !data ? 'Carregant les dades' : stale ? 'Actualitzant · últim minut consultat' : 'Actualitzat'}
+                {connected && Boolean(error) && retryAt && <> · Reintent a partir de les <time dateTime={new Date(retryAt).toISOString()}>{formatTrainTime(new Date(retryAt).toISOString())}</time></>}
+              </p>
             </div>
 
             {tab === 'active' && activeSummary && (activeSummary.total === 0 ? (
@@ -201,10 +205,10 @@ export default function IncidentsPanel({
                   const train = findDetectedTrain(event, snapshotTrains)
                   const color = detectedLineColor(event, routes, train)
                   return (
-                    <li key={event.id} className="rounded-xl border border-app-border bg-app-bg/50 p-3 text-sm [overflow-wrap:anywhere]">
+                    <li key={event.id} className="rounded-xl border border-app-border border-l-4 border-l-app-warning bg-app-bg/50 p-3 text-sm [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap items-center gap-2">
                         {event.line && <TrainLineBadge line={event.line} color={color} />}
-                        <strong className="flex items-center gap-1.5 text-app-warning"><Timer size={16} aria-hidden="true" />{formatDetectedDelay(event.delay_s)}</strong>
+                        <strong className="flex items-center gap-1.5 text-app-warning"><Timer size={16} aria-hidden="true" />Retard detectat · {formatDetectedDelay(event.delay_s)}</strong>
                       </div>
                       {event.train && <p className="text-xs text-app-muted">Tren · {event.train}</p>}
                       {event.trip && <p className="text-xs text-app-muted">Viatge · {event.trip}</p>}
