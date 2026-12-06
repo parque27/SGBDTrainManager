@@ -48,17 +48,25 @@ TTL queda como red de seguridad.
 ### 3.2 Pipelining
 El replay escribe ~200 trenes por minuto. Mandar los comandos uno a uno supondría ~1.000 viajes de red;
 en un **pipeline** se envían todos juntos y se leen todas las respuestas al final: un solo viaje.
-En Python: `pipe = r.pipeline(transaction=False)` … `pipe.execute()`.
+En Python: `pipe = r.pipeline(transaction=False)` … `pipe.execute()`. Así se cargan las estaciones al
+arrancar; el minuto va con `transaction=True`, que es pipeline y `MULTI/EXEC` a la vez (3.3).
 
-### 3.3 Atomicidad: MULTI/EXEC y cambio de minuto con RENAME
+### 3.3 Atomicidad: MULTI/EXEC y cambio de minuto
 - `MULTI … EXEC` ejecuta un bloque sin que se cuele ningún otro cliente en medio.
 - **Un solo comando ya es atómico**, porque Redis ejecuta los comandos de uno en uno. `JSON.SET sim:snapshot`
   sustituye la foto entera de golpe: quien la lea ve la vieja o la nueva, nunca la mitad. Por eso no hace
   falta el patrón "puntero" (`current` → `snapshot:{id}`), que se usa cuando la escritura se reparte entre
   varias claves sin transacción. Aquí además la foto va dentro del mismo `MULTI` que los `train:*`, así que
   todo es siempre del mismo minuto.
-- **Doble búfer**: el minuto nuevo se construye en `trains:geo:next` y `RENAME trains:geo:next trains:geo`
-  lo sustituye de golpe. Quien lea ve el minuto anterior entero o el nuevo entero, nunca una mezcla.
+- **Cambio de minuto**: el replay escribe el minuto entero en un solo `MULTI/EXEC`
+  (`r.pipeline(transaction=True)` en `write_minute`). Dentro, las vistas del minuto (`trains:geo`,
+  `trains:by_delay` y los `line:*:trains`) se borran con `DEL` y se vuelven a llenar con `GEOADD`, `ZADD` y
+  `SADD`. Como Redis ejecuta la transacción entera sin nada en medio, quien lea ve el minuto anterior entero
+  o el nuevo entero: nunca una mezcla ni una clave vacía. Son unos 1.200 comandos y ~25 ms.
+- **Doble búfer con `RENAME`** (alternativa, no se usa): construir el minuto nuevo en `trains:geo:next`
+  fuera de la transacción y sustituirlo con `RENAME trains:geo:next trains:geo`, que es un solo comando y
+  por tanto atómico. Convendría con muchos más trenes, para no bloquear Redis mientras se ejecuta una
+  transacción larga; con ~200 trenes no hace falta. `redis/demo/tour.sh` (sección 5) lo enseña.
 - Siguiente nivel (pendiente): una **Redis Function** en Lua que actualice un tren solo si su `time` es
   más nuevo que el guardado. Es una lógica que depende de leer antes de escribir, y eso MULTI no lo puede hacer.
 

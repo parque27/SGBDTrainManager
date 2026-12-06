@@ -111,7 +111,7 @@ r SMEMBERS line:renfe:R4:trains
 note "SUNIONCARD (Redis 8.10): cuántos trenes hay entre R2S y R4 sin construir la unión."
 r SUNIONCARD 2 line:renfe:R2S:trains line:renfe:R4:trains
 
-title "5. Escrituras atómicas (MULTI/EXEC) y cambio de minuto sin parpadeos (RENAME)"
+title "5. Escrituras atómicas (MULTI/EXEC) y, como alternativa, cambio de minuto con RENAME"
 note "El replay actualiza hash, mapa y ranking de un tren a la vez: nadie lo ve a medias."
 printf '\033[1m> MULTI … EXEC\033[0m\n'
 "${PIPE[@]}" <<EOF
@@ -122,8 +122,9 @@ GEOADD trains:geo 2.104 41.366 renfe:5108J25700R1
 ZADD trains:by_delay 900 renfe:5108J25700R1
 EXEC
 EOF
-note "Para el minuto siguiente se construye el mapa nuevo en otra clave y RENAME lo sustituye"
-note "de golpe (es atómico): quien lea trains:geo ve el minuto viejo o el nuevo, nunca una mezcla."
+note "El replay cambia de minuto dentro del mismo MULTI/EXEC: borra trains:geo y lo vuelve a llenar."
+note "Alternativa (doble búfer, no se usa): construir el mapa en otra clave y que RENAME lo sustituya"
+note "de golpe; quien lea trains:geo ve el minuto viejo o el nuevo, nunca una mezcla."
 r GEOADD trains:geo:next 2.150 41.383 renfe:5108J25500R2S 2.171 41.389 renfe:5108J77980R4 2.089463 41.330601 renfe:5108J28254R2S 2.168 41.475 renfe:5108J77984R4 2.030 41.312 renfe:5108J25480R2S 2.108 41.368 renfe:5108J25700R1 2.010665 41.303219 renfe:5108J25504R2S 2.183151 41.430275 renfe:5108J77710R4
 r RENAME trains:geo:next trains:geo
 r ZCARD trains:geo
