@@ -331,6 +331,7 @@ export default function App() {
                 selectedMarker={selected.markerIdentity}
                 coordinates={selected.coordinates}
                 following={selected.following}
+                cycle={cycle}
                 centerRequest={selected.centerRequest}
                 onSelectTrain={(identity) => openTrain(identity, false, true)}
                 onManualPan={selected.stopFollowing}

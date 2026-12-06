@@ -1,23 +1,24 @@
-import type { GeoJSONSource, Map } from 'maplibre-gl'
+import type { Map } from 'maplibre-gl'
 import type { StationGeoJson, TrackGeoJson } from '../../types/network'
+import { TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
 
 export const TRACKS = 'rail-tracks'
 export const STATIONS = 'rail-stations'
 export const STATION_NAMES = 'rail-station-names'
 export const SELECTED_STATION = 'selected-rail-station'
 
-export const emptyTracks: TrackGeoJson = { type: 'FeatureCollection', features: [] }
+const emptyTracks: TrackGeoJson = { type: 'FeatureCollection', features: [] }
 
-export function addNetworkLayers(map: Map) {
-  map.addSource(TRACKS, { type: 'geojson', data: emptyTracks })
+export function addNetworkLayers(map: Map, stations: StationGeoJson, tracks = emptyTracks) {
+  map.addSource(TRACKS, { type: 'geojson', data: tracks })
   map.addLayer({
-    id: TRACKS, type: 'line', source: TRACKS, layout: { visibility: 'none' },
+    id: TRACKS, type: 'line', source: TRACKS, minzoom: TRACKS_MIN_ZOOM, layout: { visibility: 'none' },
     paint: {
       'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.9, 15, 2],
       'line-opacity': 0.7,
     },
   })
-  map.addSource(STATIONS, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+  map.addSource(STATIONS, { type: 'geojson', data: stations })
   map.addLayer({
     id: STATIONS, type: 'circle', source: STATIONS,
     paint: {
@@ -43,16 +44,10 @@ export function addNetworkLayers(map: Map) {
   })
 }
 
-export function updateTrackLayer(map: Map, data: TrackGeoJson, visible: boolean) {
-  map.setLayoutProperty(TRACKS, 'visibility', visible ? 'visible' : 'none')
-  void map.getSource<GeoJSONSource>(TRACKS)?.setData(data)
-}
-
-export function updateStationLayers(map: Map, data: StationGeoJson, visible: boolean) {
+export function setStationVisibility(map: Map, visible: boolean) {
   for (const layer of [STATIONS, SELECTED_STATION, STATION_NAMES]) {
     map.setLayoutProperty(layer, 'visibility', visible ? 'visible' : 'none')
   }
-  void map.getSource<GeoJSONSource>(STATIONS)?.setData(data)
 }
 
 export function highlightStation(map: Map, stationId: string | null) {
