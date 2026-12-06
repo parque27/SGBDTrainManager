@@ -1,4 +1,4 @@
-import type { LiveTrain } from '../types/live'
+import type { LivePositions, LiveTrain, LiveTrainDetail } from '../types/live'
 
 export type TrainIdentity = Pick<LiveTrain, 'train_id' | 'trip_id'>
 
@@ -27,4 +27,19 @@ export function trainTrailStarts(
     const since = jumped || (previous && before?.trip !== trip) ? minute : before?.since
     return [train_id, { trip, since }] as const
   }))
+}
+
+export function selectedFeature(selection: (TrainIdentity & { cycle: number }) | null, cycle: number, snapshot: LivePositions | null) {
+  return selection?.cycle === cycle
+    ? snapshot?.features.find(({ properties }) => matchesTrain(selection, properties))
+    : undefined
+}
+
+export function trainSnapshotKey(train: LiveTrain, snapshot: LivePositions, cycle: number, epoch: number) {
+  return JSON.stringify([cycle, epoch, snapshot.snapshot_id, snapshot.simulated_at, train.train_id, train.trip_id])
+}
+
+export function trainDetailsForMinute(train: LiveTrain, minute: string, detail?: LiveTrainDetail): LiveTrainDetail {
+  const verified = detail && matchesKnownTrip(train, detail) && sameTrainMinute(detail.time, minute)
+  return { ...(verified ? detail : undefined), ...train, time: minute }
 }

@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestRetryWait } from '../api/http'
 
-type Result<T> = { key: string; data?: T; error?: unknown; retryAt?: number }
+type Result<T> = { key: string; scope?: string; data?: T; error?: unknown; retryAt?: number }
 
 export function useTrainResource<T>(
   load: (resourceId: string, signal: AbortSignal) => Promise<T>,
   resourceId: string | null,
   key: string | null,
-  { delay = 0, cooldown }: { delay?: number; cooldown?: { current: number } } = {},
+  { delay = 0, cooldown, displayKey = key, scope }: {
+    delay?: number
+    cooldown?: { current: number }
+    displayKey?: string | null
+    scope?: string
+  } = {},
 ) {
   const [result, setResult] = useState<Result<T>>()
   const localRetryAt = useRef(0)
@@ -22,13 +27,13 @@ export function useTrainResource<T>(
     const fetchResource = async () => {
       if (retryAt.current) {
         retryAt.current = 0
-        setResult((previous) => previous?.retryAt ? { key } : previous)
+        setResult((previous) => previous?.retryAt ? { ...previous, key, scope, error: undefined, retryAt: undefined } : previous)
       }
       try {
         const data = await load(resourceId, request.signal)
         if (request.signal.aborted) return
         lastSuccess.current = key
-        setResult({ key, data })
+        setResult({ key, scope, data })
       } catch (error) {
         if (request.signal.aborted) return
         const wait = requestRetryWait(error)
@@ -37,7 +42,10 @@ export function useTrainResource<T>(
           timer = window.setTimeout(fetchResource, retryAt.current - Date.now())
         }
         lastSuccess.current = null
-        setResult({ key, error, retryAt: wait == null ? undefined : retryAt.current })
+        setResult((previous) => ({
+          key, scope, error, retryAt: wait == null ? undefined : retryAt.current,
+          data: scope && previous?.scope === scope ? previous.data : undefined,
+        }))
       }
     }
 
@@ -47,8 +55,11 @@ export function useTrainResource<T>(
       request.abort()
       window.clearTimeout(timer)
     }
-  }, [load, resourceId, key, delay, retryAt])
+  }, [load, resourceId, key, delay, retryAt, scope])
 
   // Rate limits and service backoffs still apply when the snapshot advances.
-  return key && (result?.key === key || result?.retryAt) ? result : undefined
+  if (!displayKey || !result) return undefined
+  if (result.key === displayKey || result.retryAt) return result
+  // Only a successful response in the explicitly requested journey scope can be retained.
+  return scope && result.scope === scope && result.data !== undefined ? result : undefined
 }

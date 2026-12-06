@@ -19,6 +19,7 @@ export interface TrainPresentation {
   snapshot: LivePositions | null
   epoch: number
   filters: TrainFilters
+  matchedCount: number
   trains: TrainGeoJson
 }
 
@@ -27,14 +28,31 @@ export function canKeepTrainMarkers(previous: TrainPresentation | null, next: Tr
     && next.trains.features.length > 0)
 }
 
+// A rendered count, total and minute change together, including when the next source is empty.
+export function renderedTrainCount(rendered: TrainPresentation | null, requested: TrainPresentation) {
+  if (!rendered?.snapshot || !requested.snapshot || rendered.epoch !== requested.epoch
+    || rendered.filters !== requested.filters) return null
+  return {
+    count: rendered.trains.features.length,
+    total: rendered.snapshot.total,
+    minute: rendered.snapshot.simulated_at,
+    filteredOut: rendered.snapshot.features.length > 0 && rendered.matchedCount === 0,
+  }
+}
+
+export function hasTrainPosition(geometry: LivePositions['features'][number]['geometry']) {
+  if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates)) return false
+  const [lon, lat] = geometry.coordinates
+  return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90
+}
+
 export function toTrainGeoJson(positions: readonly LivePositions['features'][number][]): TrainGeoJson {
   const features: TrainGeoJson['features'] = []
 
   for (const feature of positions) {
     const { geometry, properties, id } = feature
-    if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates)) continue
+    if (!geometry || !hasTrainPosition(geometry)) continue
     const [lon, lat] = geometry.coordinates
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) continue
 
     const markerColor = normalizeRouteColor(properties.color) ?? neutralTrainColor
     features.push({

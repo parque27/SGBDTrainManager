@@ -4,7 +4,7 @@ import type { LiveTrainDetail } from '../../types/live'
 import { formatDelay, formatMovement, formatOperator, formatSpeed, formatTrainTime, unavailable } from '../../utils/trainPresentation'
 import TrainLineBadge from './TrainLineBadge'
 
-export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
+export default function TrainDetails({ train, updating, offline }: { train: LiveTrainDetail; updating: boolean; offline: boolean }) {
   const service = serviceLabels[train.service as Service] ?? unavailable
   const province = provinceLabels[train.province as Province] ?? unavailable
   const fields = [
@@ -12,10 +12,10 @@ export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
     ['Servei', service],
     ['Velocitat', formatSpeed(train.speed_kmh)],
     ['Estat', formatMovement(train.movement)],
-    ...(train.movement === 'stopped_station' ? [['Estació actual', train.station_name || unavailable]] : []),
+    ['Estació actual', train.movement === 'stopped_station' ? train.station_name || unavailable : unavailable],
     ['Pròxima estació', train.next_station_name || unavailable],
     ['Província', province],
-    ['Hora simulada', formatTrainTime(train.time)],
+    ['Minut de les dades', formatTrainTime(train.time)],
   ]
 
   return (
@@ -32,7 +32,8 @@ export default function TrainDetails({ train }: { train: LiveTrainDetail }) {
       <dl className="divide-y divide-app-border/60 text-sm">
         {fields.map(([label, value]) => (
           <div key={label} className="grid grid-cols-2 gap-3 py-1.5">
-            <dt className="text-app-muted">{label}</dt>
+            <dt className="text-app-muted">{label === 'Minut de les dades' && updating ? 'Minut · actualitzant…'
+            : label === 'Minut de les dades' && offline ? 'Minut · últimes dades' : label}</dt>
             <dd className="tabular-nums">{value}</dd>
           </div>
         ))}

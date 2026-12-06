@@ -46,3 +46,32 @@ export function toTrailGeoJson(
     }],
   }
 }
+
+export function trailForMarker(
+  response: { data: Trail; minute: string; position: TrainCoordinates },
+  trainId: string,
+  markerMinute: string,
+  position: TrainCoordinates,
+  color?: string | null,
+  since?: number,
+): TrailGeoJson {
+  const { data, minute } = response
+  const delta = Date.parse(markerMinute) - Date.parse(minute)
+  if (Math.abs(delta) > 60_000) return emptyTrail
+  if (delta === 0) return toTrailGeoJson(data, trainId, minute, position, color, since)
+  if (delta > 0) {
+    if (Math.abs(response.position[0] - position[0]) > 1e-6
+      || Math.abs(response.position[1] - position[1]) > 1e-6) return emptyTrail
+    const oldest = Math.max(since ?? -Infinity, Date.parse(markerMinute) - 29 * 60_000)
+    return toTrailGeoJson(data, trainId, minute, response.position, color, oldest)
+  }
+
+  // Retain only verified history within the displayed marker's 30-minute window.
+  const oldest = Math.max(since ?? -Infinity, Date.parse(markerMinute) - 29 * 60_000)
+  const verified = toTrailGeoJson(data, trainId, minute, response.position, color, oldest)
+  if (!verified.features.length) return emptyTrail
+
+  // The new trail can finish before MapLibre acknowledges the new marker.
+  const points = data.points.filter(({ time }) => Date.parse(time) <= Date.parse(markerMinute))
+  return toTrailGeoJson({ ...data, points }, trainId, markerMinute, position, color, oldest)
+}

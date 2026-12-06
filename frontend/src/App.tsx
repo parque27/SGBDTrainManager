@@ -13,7 +13,7 @@ import TrainReliability from './components/details/TrainReliability'
 import TripDetails from './components/details/TripDetails'
 import IncidentsPanel from './components/incidents/IncidentsPanel'
 import StatsPanel from './components/charts/StatsPanel'
-import { canKeepTrainMarkers, toTrainGeoJson } from './components/map/trainGeoJson'
+import { canKeepTrainMarkers, renderedTrainCount, toTrainGeoJson } from './components/map/trainGeoJson'
 import type { TrainPresentation } from './components/map/trainGeoJson'
 import { useDashboardLayout } from './hooks/useDashboardLayout'
 import { useTheme } from './hooks/useTheme'
@@ -110,23 +110,20 @@ export default function App() {
   const visiblePositions = useMemo(() => filterTrainPositions(presentationSnapshot, filters), [presentationSnapshot, filters])
   const trains = useMemo(() => toTrainGeoJson(visiblePositions), [visiblePositions])
   const presentation = useMemo<TrainPresentation>(() => ({
-    snapshot: presentationSnapshot, epoch: presentationEpoch, filters, trains,
-  }), [presentationSnapshot, presentationEpoch, filters, trains])
+    snapshot: presentationSnapshot, epoch: presentationEpoch, filters, trains, matchedCount: visiblePositions.length,
+  }), [presentationSnapshot, presentationEpoch, filters, trains, visiblePositions])
+  if (presented && (presented.filters !== filters || presented.epoch !== presentationEpoch)) setPresented(null)
+  const rendered = presentation === presented || canKeepTrainMarkers(presented, presentation) ? presented : null
   const selected = useTrainSelection({
-    positions, visiblePositions, trains, cycle, trailStarts, connected,
+    positions, presentation, rendered, visiblePositions, cycle, trailStarts, connected,
   })
+  const count = renderedTrainCount(presented, presentation)
   const mapPending = presentation !== presented
-  const visibleCount = positions && presentationSnapshot === positions && !mapPending ? trains.features.length : null
-  const mapMinute = presented === presentation || canKeepTrainMarkers(presented, presentation)
-    ? presented?.snapshot?.simulated_at : undefined
   let emptyMessage = ''
-  if (positions && visibleCount === 0) {
-    if (positions.total === 0) emptyMessage = 'Cap tren en circulació en aquest minut simulat.'
-    else if (positions.features.length > 0 && visiblePositions.length === 0) {
-      emptyMessage = 'Cap tren coincideix amb els filtres.'
-    } else {
-      emptyMessage = 'Cap tren visible amb una posició vàlida.'
-    }
+  if (count?.count === 0) {
+    if (count.total === 0) emptyMessage = 'Cap tren en circulació en aquest minut simulat.'
+    else if (count.filteredOut) emptyMessage = 'Cap tren coincideix amb els filtres.'
+    else emptyMessage = 'Cap tren visible amb una posició vàlida.'
   }
   const connectionLabel = {
     loading: { full: 'Connectant amb la simulació…', compact: 'Connectant…' },
@@ -331,7 +328,7 @@ export default function App() {
                 presentation={presentation}
                 onPresented={setPresented}
                 trail={selected.trailGeoJson}
-                selectedId={selected.coordinates ? selected.selection?.train_id ?? null : null}
+                selectedMarker={selected.markerIdentity}
                 coordinates={selected.coordinates}
                 following={selected.following}
                 centerRequest={selected.centerRequest}
@@ -354,16 +351,15 @@ export default function App() {
                   Trens segons els filtres
                 </p>
                 <p className="flex items-baseline gap-2 leading-none">
-                  <output aria-label="Trens segons els filtres" aria-live="off" className="mt-1 text-[1.85rem] font-semibold tabular-nums">{visibleCount ?? '—'}</output>
-                  <span className="text-[11px] text-app-muted tabular-nums">{positions ? `${positions.total} en circulació` : ''}</span>
+                  <output aria-label="Trens segons els filtres" aria-live="off" className="mt-1 text-[1.85rem] font-semibold tabular-nums">{count?.count ?? '—'}</output>
+                  <span className="text-[11px] text-app-muted tabular-nums">{count ? `${count.total} en circulació` : ''}</span>
                 </p>
                 <div className="mt-1 min-h-8 border-t border-app-border pt-1 text-[11px] leading-3.5 text-app-muted">
-                  <p>{!issue && (!positions || mapPending) ? (
-                    connection === 'loading' ? 'Carregant la simulació…'
-                      : positions ? 'Actualitzant el mapa…' : 'Actualitzant les posicions…'
-                  ) : mapMinute ? (issue ? 'Últimes posicions confirmades' : 'Posicions confirmades') : 'Posicions pendents'}</p>
-                  {mapMinute && <p className="tabular-nums">
-                    Minut · <time dateTime={mapMinute}>{formatTrainTime(mapMinute)}</time>
+                  <p>{connection === 'loading' ? 'Carregant la simulació…'
+                    : issue ? 'Últimes dades confirmades'
+                    : !positions || mapPending ? 'Actualitzant…' : 'Posicions confirmades'}</p>
+                  {count && <p className="tabular-nums">
+                    Minut · <time dateTime={count.minute}>{formatTrainTime(count.minute)}</time>
                   </p>}
                 </div>
                 {issue && <p role="status" className="mt-1 text-xs text-app-warning">{issue}</p>}
@@ -377,9 +373,9 @@ export default function App() {
                     )}
                   </div>
                 )}
-                {emptyMessage && (
-                  <p className="mt-1 text-xs text-app-muted">{emptyMessage}</p>
-                )}
+                <div className="mt-1 min-h-8 text-xs text-app-muted">
+                  {emptyMessage && <p>{emptyMessage}</p>}
+                </div>
               </div>
 
               {/* Panell contextual */}
@@ -441,14 +437,14 @@ export default function App() {
                 {selected.selection && (
                   <>
                     {selected.train
-                      ? <TrainDetails train={selected.train} />
+                      ? <TrainDetails train={selected.train} updating={!positions && connected} offline={!positions && !connected} />
                       : <p className="break-all text-sm font-medium">{selected.selection.train_id}</p>}
                     {selected.availability !== 'visible' && (
                       <p role={selected.availability === 'updating' ? undefined : 'status'} className="text-sm text-app-warning">
                           {availabilityMessages[selected.availability]}
                         </p>
                     )}
-                    {selected.availability === 'hidden' && (
+                    {selected.availability === 'hidden' && selected.canReveal && (
                       <button
                         type="button"
                         onClick={() => {
@@ -464,8 +460,8 @@ export default function App() {
                       <p role="status" className="text-xs text-app-warning">Fitxa del servidor · {selected.detailError}</p>
                     )}
                     <TrainControls
-                      canLocate={selected.availability === 'visible'}
-                      canShowTrail={selected.availability === 'visible'}
+                      canLocate={Boolean(selected.coordinates)}
+                      canShowTrail={Boolean(selected.coordinates)}
                       following={selected.following}
                       showTrail={selected.showTrail}
                       onCenter={selected.centerTrain}
@@ -473,7 +469,7 @@ export default function App() {
                       onShowTrail={selected.setShowTrail}
                     />
                     {selected.showTrail && selected.availability === 'visible' && !selected.trailHasLine && (
-                      <p role="status" className={selected.trailError ? 'text-xs text-app-warning' : 'text-xs text-app-muted'}>
+                      <p role={selected.trailError ? 'status' : undefined} className={selected.trailError ? 'text-xs text-app-warning' : 'text-xs text-app-muted'}>
                         {selected.trailError ? `Estela · ${selected.trailError}`
                           : selected.trailPending ? 'Carregant l’estela…' : 'No hi ha prou punts d’estela verificats en aquest minut.'}
                       </p>

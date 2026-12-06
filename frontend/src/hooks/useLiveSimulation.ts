@@ -129,10 +129,11 @@ export function useLiveSimulation() {
         if (!clock || fetchingPositions || positions || pending || signal.aborted) return
 
         const requestedMinute = minuteStartId
+        const requestedEpoch = presentationEpoch
         fetchingPositions = true
         try {
           const data = await getLivePositions(signal)
-          if (signal.aborted) return
+          if (signal.aborted || requestedEpoch !== presentationEpoch) return
           if (!isLiveSnapshot(data)) {
             reconnect('La resposta de posicions no és vàlida. Reconnectant…')
             return
@@ -149,13 +150,12 @@ export function useLiveSimulation() {
             reconnect(streamIssue)
           }
         } catch (error) {
-          reconnect(`${requestErrorMessage(error)} Reintentant la connexió…`, error)
+          if (requestedEpoch === presentationEpoch) reconnect(`${requestErrorMessage(error)} Reintentant la connexió…`, error)
         } finally {
           fetchingPositions = false
+          // Even a discarded response can be the last request from the previous epoch.
+          if (requestedMinute !== minuteStartId) void syncPositions()
         }
-
-        // If SSE advanced while REST was in flight, request only the latest minute.
-        if (requestedMinute !== minuteStartId) void syncPositions()
       }
 
       function waitForEvent(event?: ClockEvent) {
@@ -195,6 +195,7 @@ export function useLiveSimulation() {
           }
           if (transition === 'rewind' || transition === 'jump') {
             presentationSnapshot = null
+            pending = null
             presentationEpoch++
           }
           clock = { ...clock, ...event, published_at: event.snapshot_id === clock.snapshot_id
@@ -204,7 +205,7 @@ export function useLiveSimulation() {
           if (relation === 'current') {
             positions = pending
             pending = null
-          } else if (relation === 'obsolete' || transition === 'rewind' || transition === 'jump') {
+          } else if (relation === 'obsolete') {
             pending = null
           }
 

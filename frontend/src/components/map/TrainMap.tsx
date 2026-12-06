@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Map, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl'
-import type { GeoJSONSource, MapSourceDataEvent } from 'maplibre-gl'
+import type { FilterSpecification, GeoJSONSource, MapSourceDataEvent } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { LoaderCircle, LocateFixed, AlertTriangle } from 'lucide-react'
 
@@ -33,13 +33,17 @@ const MAP_LOAD_TIMEOUT_MS = 20_000
 const SELECTED_LAYER = 'selected-live-train'
 const TRAIL_SOURCE = 'live-train-trail'
 
+function haloFilter(id: string | null, trip?: string | null): FilterSpecification {
+  return ['all', ['==', ['get', 'train_id'], id ?? ''], ['==', ['coalesce', ['get', 'trip_id'], ''], trip ?? '']]
+}
+
 interface TrainMapProps {
   theme: ColorTheme
   covered: boolean
   presentation: TrainPresentation
   onPresented: (presentation: TrainPresentation) => void
   trail: TrailGeoJson
-  selectedId: string | null
+  selectedMarker: TrainIdentity | null
   coordinates?: TrainCoordinates
   following: boolean
   centerRequest: { trainId: string } | null
@@ -54,9 +58,11 @@ interface TrainMapProps {
 }
 
 export default function TrainMap({
-  theme, covered, presentation, onPresented, trail, selectedId, coordinates, following, centerRequest, onSelectTrain, onManualPan,
+  theme, covered, presentation, onPresented, trail, selectedMarker, coordinates, following, centerRequest, onSelectTrain, onManualPan,
   tracksVisible, stationsVisible, stations, selectedStationId, stationCenter, onSelectStation,
 }: TrainMapProps) {
+  const selectedId = selectedMarker?.train_id ?? null
+  const selectedTrip = selectedMarker?.trip_id
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const submitted = useRef<TrainPresentation | null>(null)
@@ -134,11 +140,26 @@ export default function TrainMap({
     const map = mapRef.current
     if (!map?.getLayer(SELECTED_LAYER)) return
     map.setLayoutProperty(SELECTED_LAYER, 'visibility', selectedId ? 'visible' : 'none')
-    map.setFilter(SELECTED_LAYER, ['==', ['get', 'train_id'], selectedId ?? ''])
-  }, [selectedId])
+    map.setFilter(SELECTED_LAYER, haloFilter(selectedId, selectedTrip))
+  }, [selectedId, selectedTrip])
 
   useLayoutEffect(() => {
-    void mapRef.current?.getSource<GeoJSONSource>(TRAIL_SOURCE)?.setData(trail)
+    const map = mapRef.current
+    const source = map?.getSource<GeoJSONSource>(TRAIL_SOURCE)
+    if (!map || !source) return
+    const layers = [TRAIL_SOURCE, `${TRAIL_SOURCE}-outline`]
+    const visible = trail.features.length > 0
+    // Hide an invalidated journey immediately, even while the worker still has its tiles.
+    if (!visible) {
+      for (const layer of layers) map.setLayoutProperty(layer, 'visibility', 'none')
+    }
+    let active = true
+    void source.setData(trail).then(() => {
+      if (active && visible && map.getLayoutProperty(TRAIL_SOURCE, 'visibility') === 'none') {
+        for (const layer of layers) map.setLayoutProperty(layer, 'visibility', 'visible')
+      }
+    })
+    return () => { active = false }
   }, [trail])
 
   const lon = coordinates?.[0]
@@ -219,7 +240,7 @@ export default function TrainMap({
         id: outline ? `${TRAIL_SOURCE}-outline` : TRAIL_SOURCE,
         type: 'line',
         source: TRAIL_SOURCE,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: trail.features.length ? 'visible' : 'none' },
         paint: {
           'line-color': outline ? '#09121a' : ['get', 'color'],
           'line-width': outline ? 5 : 3,
@@ -233,7 +254,7 @@ export default function TrainMap({
       id: SELECTED_LAYER,
       type: 'circle',
       source: TRAIN_SOURCE,
-      filter: ['==', ['get', 'train_id'], selectedId ?? ''],
+      filter: haloFilter(selectedId, selectedTrip),
       layout: { visibility: selectedId ? 'visible' : 'none' },
       paint: {
         'circle-stroke-opacity-transition': { duration: 0 },
