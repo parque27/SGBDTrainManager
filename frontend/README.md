@@ -37,17 +37,21 @@ Vite incorpora les variables durant la compilació. Un canvi de base requereix r
 
 ## Docker per a la demostració local
 
-Amb Docker Compose i el projecte `ocemt` ja en marxa, executeu des de **l'arrel**:
+Des de **l'arrel**, inicieu tot el projecte i obriu `http://localhost:8100`:
 
 ```sh
-docker compose -f docker-compose.yml -f frontend/compose.yml config --quiet
-docker compose -f docker-compose.yml -f frontend/compose.yml up -d --build --no-deps frontend
-docker compose -f docker-compose.yml -f frontend/compose.yml ps frontend
-curl -fsS http://localhost:8100/api/health
-curl -NsS --max-time 10 http://localhost:8100/api/live/events
+docker compose up -d --build
 ```
 
-Obriu `http://localhost:8100`. La darrera comanda acaba per timeout després de mostrar els missatges. Els paths de tots dos fitxers Compose es resolen respecte del primer. El context `./frontend` conté els manifests, el codi i els recursos públics. El servei comparteix la xarxa per defecte amb `backend:8000`. La dependència saludable és per a l'arrencada conjunta. `--no-deps` permet construir i engegar només el frontend sobre un backend existent. `unless-stopped` recupera el servei després de reiniciar Docker i respecta una aturada manual.
+Amb el backend ja operatiu, reconstruïu exclusivament el frontend:
+
+```sh
+docker compose up -d --build --no-deps frontend
+```
+
+Com a alternativa compatible es pot utilitzar `docker compose -f docker-compose.yml -f frontend/compose.yml up -d --build --no-deps frontend`. El context `./frontend` conté els manifests, el codi i els recursos públics. El servei comparteix la xarxa per defecte amb `backend:8000` i espera que el backend estigui saludable en l'arrencada conjunta. `unless-stopped` recupera el servei després de reiniciar Docker i respecta una aturada manual.
+
+Per a una demostració local controlada amb diversos navegadors o un replay ràpid, es pot establir `RATE_LIMIT_PER_MINUTE=0` al `.env` abans d'iniciar els serveis. Això desactiva el limitador i no es recomana en un desplegament públic.
 
 La primera etapa copia els manifests, fa `npm ci` i executa TypeScript i Vite. La imatge final Nginx 1.28.2 Alpine rep els fitxers de `dist/` i la configuració HTTP. El healthcheck consulta l'HTML del frontend. La salut de PostgreSQL i Redis es consulta a través de FastAPI.
 
