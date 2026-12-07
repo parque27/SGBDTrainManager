@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestRetryWait } from '../api/http'
 
-type Result<T> = { key: string; scope?: string; data?: T; error?: unknown; retryAt?: number }
+type ResourceScope = object | undefined
+type Result<T> = { key: string; scope: ResourceScope; data?: T; error?: unknown; retryAt?: number }
 
 export function useTrainResource<T>(
   load: (resourceId: string, signal: AbortSignal) => Promise<T>,
@@ -11,28 +12,30 @@ export function useTrainResource<T>(
     delay?: number
     cooldown?: { current: number }
     displayKey?: string | null
-    scope?: string
+    scope?: ResourceScope
   } = {},
 ) {
   const [result, setResult] = useState<Result<T>>()
   const localRetryAt = useRef(0)
   const retryAt = cooldown ?? localRetryAt
-  const lastSuccess = useRef<string | null>(null)
+  const lastSuccess = useRef<{ key: string; scope: ResourceScope } | null>(null)
 
   useEffect(() => {
-    if (!resourceId || !key || lastSuccess.current === key) return
+    if (!resourceId || !key || (lastSuccess.current?.key === key && lastSuccess.current.scope === scope)) return
     const request = new AbortController()
     let timer: number
 
     const fetchResource = async () => {
       if (retryAt.current) {
         retryAt.current = 0
-        setResult((previous) => previous?.retryAt ? { ...previous, key, scope, error: undefined, retryAt: undefined } : previous)
+        setResult((previous) => previous?.retryAt ? {
+          key, scope, data: previous.scope === scope ? previous.data : undefined,
+        } : previous)
       }
       try {
         const data = await load(resourceId, request.signal)
         if (request.signal.aborted) return
-        lastSuccess.current = key
+        lastSuccess.current = { key, scope }
         setResult({ key, scope, data })
       } catch (error) {
         if (request.signal.aborted) return
@@ -59,7 +62,8 @@ export function useTrainResource<T>(
 
   // Rate limits and service backoffs still apply when the snapshot advances.
   if (!displayKey || !result) return undefined
-  if (result.key === displayKey || result.retryAt) return result
+  if (result.retryAt && result.scope !== scope) return { ...result, data: undefined }
+  if (result.scope === scope && (result.key === displayKey || result.retryAt)) return result
   // Only a successful response in the explicitly requested journey scope can be retained.
   return scope && result.scope === scope && result.data !== undefined ? result : undefined
 }

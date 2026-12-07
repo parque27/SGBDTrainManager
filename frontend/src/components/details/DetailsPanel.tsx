@@ -45,13 +45,15 @@ interface TrainControlsProps {
   canShowTrail: boolean
   following: boolean
   showTrail: boolean
+  trailStatus: string
+  trailError: boolean
   onCenter: () => void
   onFollow: (value: boolean) => void
   onShowTrail: (value: boolean) => void
 }
 
 export function TrainControls({
-  canLocate, canShowTrail, following, showTrail, onCenter, onFollow, onShowTrail,
+  canLocate, canShowTrail, following, showTrail, trailStatus, trailError, onCenter, onFollow, onShowTrail,
 }: TrainControlsProps) {
   return (
     <div className="space-y-2 border-t border-app-border pt-3 text-sm">
@@ -68,9 +70,18 @@ export function TrainControls({
         Seguir tren automàticament
       </label>
       <label className="touch-target flex items-center gap-2">
-        <input type="checkbox" checked={showTrail} disabled={!canShowTrail && !showTrail} onChange={(event) => onShowTrail(event.target.checked)} />
+        <input type="checkbox" checked={showTrail} disabled={!canShowTrail && !showTrail}
+          aria-describedby="train-trail-description" onChange={(event) => onShowTrail(event.target.checked)} />
         Mostrar estela
       </label>
+      <p id="train-trail-description" className="text-xs text-app-muted">
+        L’estela uneix les posicions enregistrades dels darrers 30 minuts i pot no coincidir exactament amb les vies.
+      </p>
+      {showTrail && (
+        <p role="status" className={`min-h-8 text-xs ${trailError ? 'text-app-warning' : 'text-app-muted'}`}>
+          {trailStatus}
+        </p>
+      )}
     </div>
   )
 }

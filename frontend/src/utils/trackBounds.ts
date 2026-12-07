@@ -1,4 +1,6 @@
 export const TRACKS_MIN_ZOOM = 7
+export const DEFAULT_TRACK_TOLERANCE = '0.0002'
+export type TrackTolerance = typeof DEFAULT_TRACK_TOLERANCE | '0'
 
 // Keep the existing frontend request budget. The API itself accepts any legal WGS84 bbox.
 const MAX_WIDTH = 12
@@ -72,6 +74,20 @@ export function trackBoundsContain(loaded: string, viewport: string) {
   const [west, south, east, north] = parseBounds(loaded)
   const [viewWest, viewSouth, viewEast, viewNorth] = parseBounds(viewport)
   return viewWest >= west && viewSouth >= south && viewEast <= east && viewNorth <= north
+}
+
+export function trackTolerance(viewport: TrackViewport, zoom: number, previous: TrackTolerance = DEFAULT_TRACK_TOLERANCE): TrackTolerance {
+  const [west, south, east, north] = parseBounds(viewport.expandedBbox)
+  // Use full detail only for small requests, and keep it through small zoom reversals.
+  return zoom >= (previous === '0' ? 14.5 : 15)
+    && Math.round((east - west) * 100) <= 6 && Math.round((north - south) * 100) <= 5
+    ? '0' : DEFAULT_TRACK_TOLERANCE
+}
+
+export function trackCoverageContains(
+  loaded: { bbox: string; tolerance: TrackTolerance }, viewport: string, tolerance: TrackTolerance,
+) {
+  return loaded.tolerance === tolerance && trackBoundsContain(loaded.bbox, viewport)
 }
 
 export function trackBoundsOverlap(loaded: string, viewport: string) {

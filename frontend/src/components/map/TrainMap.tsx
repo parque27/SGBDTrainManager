@@ -24,8 +24,8 @@ import {
 import { networkRequestError } from '../../api/network'
 import { useTrackLayer } from '../../hooks/useTrackLayer'
 import type { StationGeoJson } from '../../types/network'
-import { trackViewport, TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
-import type { TrackViewport } from '../../utils/trackBounds'
+import { trackTolerance, trackViewport, TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
+import type { TrackTolerance, TrackViewport } from '../../utils/trackBounds'
 import { addNetworkLayers, highlightStation, setStationVisibility, STATIONS, STATION_NAMES, TRACKS } from './networkLayers'
 import { createTrainCamera } from './trainCamera'
 
@@ -76,7 +76,7 @@ export default function TrainMap({
 
   const handledStationCenter = useRef<TrainMapProps['stationCenter']>(null)
   const trainCamera = useRef<ReturnType<typeof createTrainCamera> | null>(null)
-  const [viewport, setViewport] = useState<TrackViewport | null>(null)
+  const [viewport, setViewport] = useState<(TrackViewport & { tolerance: TrackTolerance }) | null>(null)
   const [moving, setMoving] = useState(false)
   const { data: trackData, visible: showTracks, error: trackError, pending: tracksPending, partial: partialTracks } =
     useTrackLayer(viewport, tracksVisible, moving)
@@ -306,11 +306,16 @@ export default function TrainMap({
     }
     viewportNeedsRefresh.current = false
     const bounds = map.getBounds()
-    const next = map.getZoom() < TRACKS_MIN_ZOOM ? null : trackViewport(
+    const zoom = map.getZoom()
+    const next = zoom < TRACKS_MIN_ZOOM ? null : trackViewport(
       bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
     )
-    setViewport((previous) => previous?.bbox === next?.bbox && previous?.expandedBbox === next?.expandedBbox
-      && previous?.clipped === next?.clipped ? previous : next)
+    setViewport((previous) => {
+      if (!next) return null
+      const tolerance = trackTolerance(next, zoom, previous?.tolerance)
+      return previous?.bbox === next.bbox && previous.expandedBbox === next.expandedBbox
+        && previous.clipped === next.clipped && previous.tolerance === tolerance ? previous : { ...next, tolerance }
+    })
   })
 
   const syncTrackMotion = useEffectEvent((moving: boolean) => {

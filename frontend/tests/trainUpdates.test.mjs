@@ -73,7 +73,8 @@ test('pending trail presents only verified points within the marker window and j
   assert.deepEqual(stationary.features[0].geometry.coordinates, points.slice(1).map(p => [p.lon, p.lat]))
   assert.equal(trailForMarker(response, train.train_id, time(30), [2.3, 41]), emptyTrail)
   const whileRendering = trailForMarker(response, train.train_id, time(28), [2.28, 41])
-  assert.deepEqual(whileRendering.features[0].geometry.coordinates, points.slice(0, -1).map(p => [p.lon, p.lat]))
+  // The isolated point at minute 0 cannot be joined to minute 27 across missing observations.
+  assert.deepEqual(whileRendering.features[0].geometry.coordinates, points.slice(1, -1).map(p => [p.lon, p.lat]))
   assert.equal(trailForMarker(response, 'other', time(30), [2.3, 41]), emptyTrail)
   assert.equal(trailForMarker(response, train.train_id, time(31), [2.31, 41]), emptyTrail)
   assert.equal(trailForMarker(response, train.train_id, time(30), [2.3, 41], null, Date.parse(time(29))), emptyTrail)

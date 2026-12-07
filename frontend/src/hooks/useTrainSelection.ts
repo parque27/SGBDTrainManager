@@ -1,18 +1,17 @@
 import { useCallback, useMemo, useState } from 'react'
 import { getTrain, getTrainTrail, trainRequestError } from '../api/trains'
-import { emptyTrail, trailForMarker } from '../components/map/trailGeoJson'
-import type { TrainCoordinates } from '../components/map/trailGeoJson'
+import { emptyTrail, isVerifiedTrail, trailForMarker, verifiedTrailHistory } from '../components/map/trailGeoJson'
+import type { TrailResponse, TrainCoordinates } from '../components/map/trailGeoJson'
 import { hasTrainPosition } from '../components/map/trainGeoJson'
 import type { TrainPresentation } from '../components/map/trainGeoJson'
 import type { LivePositions } from '../types/live'
-import { matchesTrain, selectedFeature, trainDetailsForMinute, trainSnapshotKey } from '../utils/trainIdentity'
-import type { TrainIdentity } from '../utils/trainIdentity'
+import { hasAnotherTrip, matchesTrain, observeTrain, retainedTrainObservation, selectedFeature, trainDetailsForMinute, trainSnapshotKey } from '../utils/trainIdentity'
+import type { ObservedTrain, TrainIdentity } from '../utils/trainIdentity'
 import { reliabilityTrainNumber } from '../utils/trainReliability'
 import { useTrainResource } from './useTrainResource'
 
 interface Selection extends TrainIdentity {
   cycle: number
-  commercialNumber: string | null
 }
 
 interface TrainSelectionContext {
@@ -25,15 +24,15 @@ interface TrainSelectionContext {
   connected: boolean
 }
 
-export type TrainAvailability = 'updating' | 'offline' | 'absent' | 'hidden' | 'no-position' | 'visible'
+export type TrainAvailability = 'updating' | 'offline' | 'absent' | 'other-trip' | 'hidden' | 'no-position' | 'visible'
 
 type Marker = TrainPresentation['trains']['features'][number]
 
-function useSelectedTrail({ point, marker, since, scope, minute, markerMinute, requestKey, displayKey }: {
+function useSelectedTrail({ point, marker, since, journey, minute, markerMinute, requestKey, displayKey }: {
   point?: Marker
   marker?: Marker
   since?: number
-  scope?: string
+  journey?: string
   minute?: string
   markerMinute?: string
   requestKey: string | null
@@ -43,6 +42,8 @@ function useSelectedTrail({ point, marker, since, scope, minute, markerMinute, r
   const coordinates = marker?.geometry.coordinates as TrainCoordinates | undefined
   const lon = point?.geometry.coordinates[0]
   const lat = point?.geometry.coordinates[1]
+  const scope = useMemo(() => journey ? { journey } : undefined, [journey])
+  const [verified, setVerified] = useState<{ scope: typeof scope; response?: TrailResponse }>({ scope })
   const loadTrail = useCallback(async (id: string, signal: AbortSignal) => {
     const data = await getTrainTrail(id, signal)
     return minute && lon !== undefined && lat !== undefined
@@ -52,26 +53,47 @@ function useSelectedTrail({ point, marker, since, scope, minute, markerMinute, r
     displayKey, scope,
   })
   const color = marker?.properties.color
-  const trailData = trail?.data
-  const trailGeoJson = useMemo(() => (
-    trailData && coordinates && trainId && markerMinute
-      ? trailForMarker(trailData, trainId, markerMinute, coordinates, color, since)
-      : emptyTrail
-  ), [trailData, coordinates, trainId, markerMinute, color, since])
+  const response = trail?.data
+  const previous = verified.scope === scope ? verified.response : undefined
+  const valid = useMemo(() => Boolean(scope && response && trainId && isVerifiedTrail(response, trainId, since)),
+    [scope, response, trainId, since])
+  const knownTrip = Boolean(point?.properties.trip_id)
+  const received = knownTrip && valid && response && markerMinute && Date.parse(response.minute) <= Date.parse(markerMinute)
+    ? response : previous
+  if (verified.scope !== scope || received !== previous) setVerified({ scope, response: received })
 
-  return { trail, trailGeoJson }
+  const { current, history } = useMemo(() => {
+    if (!scope || !coordinates || !trainId || !markerMinute) return { current: emptyTrail, history: emptyTrail }
+    const newest = valid && response && (knownTrip || Date.parse(response.minute) === Date.parse(markerMinute))
+      ? trailForMarker(response, trainId, markerMinute, coordinates, color, since) : emptyTrail
+    const compatible = !newest.features.length && received && received !== response
+      ? trailForMarker(received, trainId, markerMinute, coordinates, color, since) : newest
+    return {
+      current: compatible,
+      history: !compatible.features.length && received
+        ? verifiedTrailHistory(received, trainId, markerMinute, color, since) : emptyTrail,
+    }
+  }, [scope, coordinates, trainId, markerMinute, valid, response, color, since, received, knownTrip])
+
+  return {
+    trailGeoJson: current.features.length ? current : history,
+    trailIsHistory: history.features.length > 0,
+    trailError: scope && trail?.error ? trainRequestError(trail.error) : null,
+    trailPending: Boolean(scope && markerMinute && (!valid || !response || Date.parse(response.minute) < Date.parse(markerMinute))),
+  }
 }
 
 export default function useTrainSelection({
   positions, presentation, rendered, visiblePositions, cycle, trailStarts, connected,
 }: TrainSelectionContext) {
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [observation, setObservation] = useState<ObservedTrain | null>(null)
   const [following, setFollowing] = useState(false)
   const [showTrail, setShowTrail] = useState(false)
   const [centerRequest, setCenterRequest] = useState<{ trainId: string; epoch: number } | null>(null)
 
   const { snapshot, epoch, trains } = presentation
-  const feature = selectedFeature(selection, cycle, snapshot)
+  const feature = connected ? selectedFeature(selection, cycle, snapshot) : undefined
   const snapshotTrain = feature?.properties
   const visible = feature && visiblePositions.includes(feature)
   const point = visible ? trains.features.find(({ properties }) => matchesTrain(feature.properties, properties)) : undefined
@@ -84,32 +106,36 @@ export default function useTrainSelection({
   let availability: TrainAvailability
   if (!connected) availability = 'offline'
   else if (!snapshot) availability = 'updating'
-  else if (!feature) availability = 'absent'
+  else if (!feature) availability = hasAnotherTrip(selection?.cycle === cycle ? selection : null, snapshot) ? 'other-trip' : 'absent'
   else if (!visible) availability = 'hidden'
   else if (!point) availability = 'no-position'
   else availability = 'visible'
 
-  const commercialNumber = snapshotTrain
-    ? reliabilityTrainNumber(snapshotTrain.operator, snapshotTrain.train_number) : selection?.cycle === cycle ? selection.commercialNumber : null
-  if (selection && snapshotTrain) {
-    const knownTrip = selection.trip_id == null && snapshotTrain.trip_id != null ? snapshotTrain.trip_id : undefined
-    if (knownTrip !== undefined || selection.commercialNumber !== commercialNumber) {
-      setSelection({ ...selection, trip_id: knownTrip ?? selection.trip_id, commercialNumber })
-    }
-  }
-  if (following && availability !== 'visible' && availability !== 'updating') setFollowing(false)
-  if (showTrail && availability === 'absent') setShowTrail(false)
-
+  const commercialNumber = snapshotTrain ? reliabilityTrainNumber(snapshotTrain.operator, snapshotTrain.train_number) : null
   const trainId = snapshotTrain?.train_id ?? null
   const detail = useTrainResource(getTrain, trainId, requestKey, { displayKey })
-  const train = snapshotTrain && snapshot
-    ? trainDetailsForMinute(snapshotTrain, snapshot.simulated_at, detail?.data) : null
+  const train = snapshotTrain && snapshot ? trainDetailsForMinute(snapshotTrain, snapshot.simulated_at, detail?.data) : null
+  const confirmed = train?.trip_id && train.time ? observeTrain(train, train.time, cycle, epoch) : null
+  const known = retainedTrainObservation(observation, selection, cycle, epoch)
+  if (selection && confirmed) {
+    if (selection.trip_id == null) {
+      setSelection({ ...selection, trip_id: confirmed.trip_id })
+    }
+    if (!known || known.time !== confirmed.time || known.operator !== confirmed.operator || known.line !== confirmed.line
+      || known.color !== confirmed.color || known.train_number !== confirmed.train_number || known.headsign !== confirmed.headsign) {
+      setObservation(confirmed)
+    }
+  } else if (observation && !known) {
+    setObservation(null)
+  }
+  if (following && availability !== 'visible' && availability !== 'updating') setFollowing(false)
+  if (showTrail && (availability === 'absent' || availability === 'other-trip')) setShowTrail(false)
 
   const since = trainId ? trailStarts?.get(trainId)?.since : undefined
-  const scope = snapshotTrain?.trip_id ? JSON.stringify([epoch, cycle, trainId, snapshotTrain.trip_id, since]) : undefined
   const trailEnabled = Boolean(showTrail && point)
-  const { trail, trailGeoJson } = useSelectedTrail({
-    point, marker, since, scope, minute: snapshot?.simulated_at, markerMinute: rendered?.snapshot?.simulated_at,
+  const journey = trailEnabled ? JSON.stringify([epoch, cycle, trainId, snapshotTrain?.trip_id, since]) : undefined
+  const trail = useSelectedTrail({
+    point, marker, since, journey, minute: snapshot?.simulated_at, markerMinute: marker ? rendered?.snapshot?.simulated_at : undefined,
     requestKey: trailEnabled ? requestKey : null, displayKey: trailEnabled ? displayKey : null,
   })
 
@@ -118,10 +144,11 @@ export default function useTrainSelection({
     const source = positions ?? (pendingMarker && connected ? rendered?.snapshot : null)
     const candidate = source?.features.find(({ properties }) => matchesTrain(identity, properties))
     if (!candidate) return false
-    const { train_id, trip_id, operator, train_number } = candidate.properties
+    const { train_id, trip_id } = candidate.properties
     if (!selection || selection.cycle !== cycle || selection.train_id !== train_id
       || (selection.trip_id ?? null) !== (trip_id ?? null)) {
-      setSelection({ train_id, trip_id, cycle, commercialNumber: reliabilityTrainNumber(operator, train_number) })
+      setSelection({ train_id, trip_id, cycle })
+      setObservation(null)
       setFollowing(false)
       setShowTrail(false)
       setCenterRequest(null)
@@ -148,19 +175,18 @@ export default function useTrainSelection({
 
   function clearSelection() {
     setSelection(null)
+    setObservation(null)
     setFollowing(false)
     setShowTrail(false)
     setCenterRequest(null)
   }
 
   return {
-    selection, train, commercialNumber, availability, following, showTrail, coordinates, trailGeoJson,
+    selection, train, lastObservation: known, commercialNumber, availability, following, showTrail, coordinates, ...trail,
     centerRequest: centerRequest?.epoch === epoch ? centerRequest : null,
     markerIdentity: marker?.properties ?? null, canReveal,
     detailError: detail?.error ? trainRequestError(detail.error) : null,
-    trailError: showTrail && coordinates && trail?.error ? trainRequestError(trail.error) : null,
-    trailPending: Boolean(showTrail && coordinates && !trail?.data && !trail?.error),
-    trailHasLine: trailGeoJson.features.length > 0,
+    trailHasLine: trail.trailGeoJson.features.length > 0,
     selectTrain, setFollowing, setShowTrail, centerTrain, centerUnfilteredTrain, stopFollowing, clearSelection,
   }
 }

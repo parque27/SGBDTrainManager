@@ -8,7 +8,7 @@ import Sidebar from './components/layout/Sidebar'
 import TrainMap from './components/map/TrainMap'
 import DetailsPanel, { TrainControls } from './components/details/DetailsPanel'
 import StationDetails from './components/details/StationDetails'
-import TrainDetails from './components/details/TrainDetails'
+import TrainDetails, { LastTrainObservation } from './components/details/TrainDetails'
 import TrainReliability from './components/details/TrainReliability'
 import TripDetails from './components/details/TripDetails'
 import IncidentsPanel from './components/incidents/IncidentsPanel'
@@ -34,7 +34,8 @@ import { formatTrainTime } from './utils/trainPresentation'
 const availabilityMessages: Record<Exclude<TrainAvailability, 'visible'>, string> = {
   updating: 'Actualitzant el snapshot de la simulació…',
   offline: 'El directe està desconnectat. Recuperarem la fitxa quan tornin les dades.',
-  absent: 'El tren seleccionat no circula en aquest minut simulat.',
+  absent: 'No hi ha cap observació d’aquest viatge en aquest minut simulat.',
+  'other-trip': 'El mateix identificador de tren apareix en un altre viatge. No hi ha cap observació del viatge seleccionat.',
   hidden: 'El tren està ocult pels filtres del mapa.',
   'no-position': 'El tren no té una posició vàlida al mapa en aquest minut.',
 }
@@ -418,6 +419,7 @@ export default function App() {
                     connected={connected}
                     minute={clock?.simulated_at ?? null}
                     cycle={cycle}
+                    epoch={presentationEpoch}
                     positions={positions}
                     onCenter={() => { if (stationPosition) setManualStationCenter({ coordinates: stationPosition }) }}
                     onReveal={revealStation}
@@ -439,7 +441,8 @@ export default function App() {
                   <>
                     {selected.train
                       ? <TrainDetails train={selected.train} updating={!positions && connected} offline={!positions && !connected} />
-                      : <p className="break-all text-sm font-medium">{selected.selection.train_id}</p>}
+                      : selected.lastObservation ? <LastTrainObservation train={selected.lastObservation} />
+                        : <p className="break-all text-sm font-medium">{selected.selection.train_id}</p>}
                     {selected.availability !== 'visible' && (
                       <p role={selected.availability === 'updating' ? undefined : 'status'} className="text-sm text-app-warning">
                           {availabilityMessages[selected.availability]}
@@ -465,16 +468,16 @@ export default function App() {
                       canShowTrail={Boolean(selected.coordinates)}
                       following={selected.following}
                       showTrail={selected.showTrail}
+                      trailError={Boolean(selected.trailError)}
+                      trailStatus={selected.availability !== 'visible' ? '' : selected.trailError
+                        ? `Estela · ${selected.trailError}`
+                        : selected.trailIsHistory ? 'Històric verificat · estela pendent d’actualitzar'
+                          : selected.trailHasLine ? '' : selected.trailPending ? 'Actualitzant l’estela…'
+                            : 'No hi ha prou punts d’estela verificats.'}
                       onCenter={selected.centerTrain}
                       onFollow={selected.setFollowing}
                       onShowTrail={selected.setShowTrail}
                     />
-                    {selected.showTrail && selected.availability === 'visible' && !selected.trailHasLine && (
-                      <p role={selected.trailError ? 'status' : undefined} className={selected.trailError ? 'text-xs text-app-warning' : 'text-xs text-app-muted'}>
-                        {selected.trailError ? `Estela · ${selected.trailError}`
-                          : selected.trailPending ? 'Carregant l’estela…' : 'No hi ha prou punts d’estela verificats en aquest minut.'}
-                      </p>
-                    )}
                     <TrainReliability
                       trainNumber={selected.commercialNumber}
                       clock={connected ? clock : null}
