@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import Feature, FeatureCollection, Geometry
+from app.schemas.common import Feature, FeatureCollection
 from app.schemas.live import TrainProperties
 
 

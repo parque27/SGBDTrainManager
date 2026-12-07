@@ -1,9 +1,11 @@
 """Unit tests for the cache-aside helper (no real Redis needed)."""
 
 import asyncio
+import inspect
 import time
 
 import pytest
+import redis.exceptions as redis_exc
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app import cache
@@ -198,11 +200,6 @@ def test_timeout_opens_the_breaker(fake):
 
 
 # --- which Redis errors open the circuit breaker ------------------------------------------------------------
-
-import inspect
-
-import pytest
-import redis.exceptions as redis_exc
 
 # The only errors that mean "Redis cannot be used by anybody right now"
 DOWN = {"ConnectionError", "TimeoutError", "AuthenticationError", "AuthorizationError", "BusyLoadingError",

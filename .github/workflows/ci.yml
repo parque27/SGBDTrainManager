@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Un push nou a una PR cancel·la l'execució anterior. A main no es cancel·la res.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  RUFF_VERSION: "0.17.6"
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Ruff
+        run: pipx run "ruff==${RUFF_VERSION}" check backend redis/replay redis/demo
+
+      - name: El compose és vàlid
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Les dades coincideixen amb manifest.csv
+        working-directory: data
+        run: |
+          tail -n +2 manifest.csv \
+            | awk -F, '{ print $4 "  " $1 }' \
+            | sha256sum --check --quiet
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Dependències
+        run: pip install -r backend/requirements.txt
+
+      - name: Tests unitaris
+        working-directory: backend
+        run: pytest tests/test_cache.py -v
+
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configuració
+        run: cp .env.example .env
