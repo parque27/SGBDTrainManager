@@ -27,8 +27,8 @@ All three jobs must pass before a pull request can be merged.
 | Job | What it checks |
 |---|---|
 | `lint` | Ruff on the Python code, the compose file is valid, the files in `data/` match `data/manifest.csv` |
-| `unit` | Backend unit tests that need no database (`tests/test_cache.py`) |
-| `integration` | Starts the whole stack, waits for the data to load, runs every backend test inside the container (no skipped tests allowed), checks the API from outside and that the replay publishes to Redis |
+| `unit` | Backend unit tests that need no database (`tests/test_cache.py`, `tests/test_helpers.py`) |
+| `integration` | Starts the whole stack, waits for the data to load, checks that the replay publishes to Redis, runs every backend test inside the container (no skipped tests allowed), checks the API from outside (health, cache `HIT`, `scripts/smoke.py`) and prints the logs if anything fails |
 
 Run the same checks locally before opening a pull request:
 
