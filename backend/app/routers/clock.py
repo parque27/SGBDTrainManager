@@ -1,7 +1,5 @@
 """The shared simulated clock. One replay, one clock: pausing it pauses it for everybody, so only the admin can."""
 
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 

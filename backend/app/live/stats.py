@@ -9,7 +9,7 @@ from redis.exceptions import ResponseError
 
 from app.live.client import live_redis as get_redis
 from app.live.search import is_missing_index, missing_index
-from app.timeutil import MADRID, as_dt, iso
+from app.timeutil import MADRID, iso
 
 
 def day_start(now: datetime) -> datetime:
