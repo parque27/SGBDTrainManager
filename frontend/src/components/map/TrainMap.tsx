@@ -21,11 +21,13 @@ import {
   CATALONIA_BOUNDS,
 } from '../../config/map'
 
-import { getTracks, networkRequestError } from '../../api/network'
-import { useTrainResource } from '../../hooks/useTrainResource'
+import { networkRequestError } from '../../api/network'
+import { useTrackLayer } from '../../hooks/useTrackLayer'
 import type { StationGeoJson } from '../../types/network'
-import { normalizeTrackBounds, TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
-import { addNetworkLayers, emptyTracks, highlightStation, STATIONS, STATION_NAMES, TRACKS, updateStationLayers, updateTrackLayer } from './networkLayers'
+import { trackTolerance, trackViewport, TRACKS_MIN_ZOOM } from '../../utils/trackBounds'
+import type { TrackTolerance, TrackViewport } from '../../utils/trackBounds'
+import { addNetworkLayers, highlightStation, setStationVisibility, STATIONS, STATION_NAMES, TRACKS } from './networkLayers'
+import { createTrainCamera } from './trainCamera'
 
 setWorkerUrl(mapWorkerUrl)
 
@@ -46,6 +48,7 @@ interface TrainMapProps {
   selectedMarker: TrainIdentity | null
   coordinates?: TrainCoordinates
   following: boolean
+  cycle: number
   centerRequest: { trainId: string } | null
   onSelectTrain: (train: TrainIdentity) => void
   onManualPan: () => void
@@ -58,7 +61,7 @@ interface TrainMapProps {
 }
 
 export default function TrainMap({
-  theme, covered, presentation, onPresented, trail, selectedMarker, coordinates, following, centerRequest, onSelectTrain, onManualPan,
+  theme, covered, presentation, onPresented, trail, selectedMarker, coordinates, following, cycle, centerRequest, onSelectTrain, onManualPan,
   tracksVisible, stationsVisible, stations, selectedStationId, stationCenter, onSelectStation,
 }: TrainMapProps) {
   const selectedId = selectedMarker?.train_id ?? null
@@ -72,11 +75,11 @@ export default function TrainMap({
   const handledCenter = useRef<TrainMapProps['centerRequest']>(null)
 
   const handledStationCenter = useRef<TrainMapProps['stationCenter']>(null)
-  const [viewport, setViewport] = useState<{ bbox: string | null } | null>(null)
-  const bbox = tracksVisible ? viewport?.bbox ?? null : null
-  const tracks = useTrainResource(getTracks, bbox, bbox, { delay: 400 })
-  const trackData = tracks?.data ?? emptyTracks
-  const showTracks = bbox !== null
+  const trainCamera = useRef<ReturnType<typeof createTrainCamera> | null>(null)
+  const [viewport, setViewport] = useState<(TrackViewport & { tolerance: TrackTolerance }) | null>(null)
+  const [moving, setMoving] = useState(false)
+  const { data: trackData, visible: showTracks, error: trackError, pending: tracksPending, partial: partialTracks } =
+    useTrackLayer(viewport, tracksVisible, moving)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null)
@@ -166,17 +169,24 @@ export default function TrainMap({
   const lat = coordinates?.[1]
   const syncCamera = useEffectEvent(() => {
     const map = mapRef.current
-    if (!map?.getLayer(TRAIN_SOURCE) || lon === undefined || lat === undefined || map.isZooming()) return
+    if (!map?.getLayer(TRAIN_SOURCE) || !trainCamera.current) return
     const centerNow = centerRequest?.trainId === selectedId && centerRequest !== handledCenter.current
-    if (!following && !centerNow) return
-    if (centerNow) handledCenter.current = centerRequest
-    const center = map.getCenter()
-    if (Math.abs(center.lng - lon) > 1e-8 || Math.abs(center.lat - lat) > 1e-8) map.jumpTo({ center: [lon, lat] })
+    if (!selectedId || lon === undefined || lat === undefined) {
+      trainCamera.current.cancel()
+      return
+    }
+    const centered = trainCamera.current.sync([lon, lat], following, centerNow)
+    if (centerNow && centered) handledCenter.current = centerRequest
   })
 
   useLayoutEffect(() => {
+    // Cleanup runs before a different journey or presentation context can recenter the map.
+    return () => trainCamera.current?.cancel()
+  }, [following, selectedId, selectedTrip, presentation.epoch, cycle])
+
+  useLayoutEffect(() => {
     syncCamera()
-  }, [lon, lat, following, centerRequest, selectedId])
+  }, [lon, lat, following, centerRequest, selectedId, selectedTrip, presentation.epoch, cycle])
 
   const centerStation = useEffectEvent(() => {
     const map = mapRef.current
@@ -191,13 +201,22 @@ export default function TrainMap({
 
   useLayoutEffect(() => {
     const map = mapRef.current
-    if (map?.getLayer(TRACKS)) updateTrackLayer(map, trackData, showTracks)
-  }, [trackData, showTracks])
+    if (trackData) void map?.getSource<GeoJSONSource>(TRACKS)?.setData(trackData)
+  }, [trackData])
 
   useLayoutEffect(() => {
     const map = mapRef.current
-    if (map?.getLayer(STATIONS)) updateStationLayers(map, stations, stationsVisible)
-  }, [stations, stationsVisible])
+    if (map?.getLayer(TRACKS)) map.setLayoutProperty(TRACKS, 'visibility', showTracks ? 'visible' : 'none')
+  }, [showTracks])
+
+  useLayoutEffect(() => {
+    void mapRef.current?.getSource<GeoJSONSource>(STATIONS)?.setData(stations)
+  }, [stations])
+
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    if (map?.getLayer(STATIONS)) setStationVisibility(map, stationsVisible)
+  }, [stationsVisible])
 
   useLayoutEffect(() => {
     const map = mapRef.current
@@ -227,12 +246,15 @@ export default function TrainMap({
     if (next?.kind === 'train') onSelectTrain(next.train)
     if (next?.kind === 'station') onSelectStation(next.stationId)
   })
-  const notifyManualPan = useEffectEvent(() => onManualPan())
+  const notifyManualPan = useEffectEvent(() => {
+    trainCamera.current?.cancel()
+    onManualPan()
+  })
   const initialLayers = useEffectEvent((map: Map) => {
     prioritizeCities(map)
-    addNetworkLayers(map)
-    updateTrackLayer(map, trackData, showTracks)
-    updateStationLayers(map, stations, stationsVisible)
+    addNetworkLayers(map, stations, trackData)
+    if (showTracks) map.setLayoutProperty(TRACKS, 'visibility', 'visible')
+    setStationVisibility(map, stationsVisible)
     highlightStation(map, selectedStationId)
     map.addSource(TRAIL_SOURCE, { type: 'geojson', data: trail })
     for (const outline of [true, false]) {
@@ -277,21 +299,35 @@ export default function TrainMap({
 
   const viewportNeedsRefresh = useRef(false)
   const syncViewport = useEffectEvent((map: Map) => {
+    if (!tracksVisible) return
     if (covered) {
       viewportNeedsRefresh.current = true
       return
     }
     viewportNeedsRefresh.current = false
     const bounds = map.getBounds()
-    const bbox = map.getZoom() < TRACKS_MIN_ZOOM ? null : normalizeTrackBounds(
+    const zoom = map.getZoom()
+    const next = zoom < TRACKS_MIN_ZOOM ? null : trackViewport(
       bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth(),
     )
-    setViewport((previous) => previous?.bbox === bbox ? previous : { bbox })
+    setViewport((previous) => {
+      if (!next) return null
+      const tolerance = trackTolerance(next, zoom, previous?.tolerance)
+      return previous?.bbox === next.bbox && previous.expandedBbox === next.expandedBbox
+        && previous.clipped === next.clipped && previous.tolerance === tolerance ? previous : { ...next, tolerance }
+    })
+  })
+
+  const syncTrackMotion = useEffectEvent((moving: boolean) => {
+    if (tracksVisible) setMoving(moving)
   })
 
   useLayoutEffect(() => {
     const map = mapRef.current
-    if (tracksVisible && map?.getLayer(TRACKS)) syncViewport(map)
+    if (tracksVisible && map?.getLayer(TRACKS)) {
+      syncTrackMotion(map.isMoving())
+      syncViewport(map)
+    }
   }, [tracksVisible])
 
   useLayoutEffect(() => {
@@ -342,6 +378,7 @@ export default function TrainMap({
       }
 
       mapRef.current = map
+      trainCamera.current = createTrainCamera(map)
 
       map.addControl(
         new NavigationControl({
@@ -391,9 +428,15 @@ export default function TrainMap({
         setError(null)
       })
 
-      map.on('moveend', (event) => {
-        if (!('layoutResize' in event)) updateViewport()
+      map.on('movestart', (event) => {
+        if (!('layoutResize' in event) && !('trainFollow' in event)) syncTrackMotion(true)
       })
+      map.on('moveend', (event) => {
+        if ('layoutResize' in event) return
+        syncTrackMotion(false)
+        updateViewport()
+      })
+      map.on('resize', updateViewport)
       map.on('click', ({ point }) => selectAtPoint(map, [point.x, point.y]))
       for (const layer of [TRAIN_SOURCE, STATIONS, STATION_NAMES]) {
         map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -432,6 +475,8 @@ export default function TrainMap({
         submitted.current = null
         markersMasked.current = true
         retryStyle.current = null
+        trainCamera.current?.dispose()
+        trainCamera.current = null
         map.remove()
         mapRef.current = null
         handledCenter.current = null
@@ -442,6 +487,7 @@ export default function TrainMap({
 
   function resetView() {
     onManualPan()
+    trainCamera.current?.cancel()
     mapRef.current?.fitBounds(CATALONIA_BOUNDS, {
       padding: 40,
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
@@ -485,11 +531,12 @@ export default function TrainMap({
 
       {!loading && !error && (
         <div className="map-legend-position absolute bottom-16 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1 sm:bottom-12">
-          {tracksVisible && viewport && (
-            <p role="status" className="map-card px-2 py-1 text-xs text-app-muted empty:hidden">
-              {!bbox ? 'Amplia el mapa per veure les vies.'
-                : tracks?.error ? `Vies · ${networkRequestError(tracks.error)}`
-                : !tracks?.data ? 'Carregant les vies…' : null}
+          {tracksVisible && (
+            <p role="status" className="map-card absolute bottom-full left-0 mb-1 w-max max-w-[min(18rem,80vw)] px-2 py-1 text-xs text-app-muted empty:hidden">
+              {!viewport ? 'Amplia el mapa per veure les vies.'
+                : trackError ? `Vies · ${networkRequestError(trackError)}`
+                : tracksPending ? (partialTracks && trackData ? 'Vies · Carregant la zona nova…' : 'Carregant les vies…')
+                : partialTracks ? 'Vies · Cobertura parcial.' : null}
             </p>
           )}
           <MapLegend theme={theme} />

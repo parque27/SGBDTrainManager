@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { filterStations, formatDeparture, stationCoordinates, stationGeoJson, straightLineKm } from '../src/utils/stations.ts'
-import { normalizeTrackBounds } from '../src/utils/trackBounds.ts'
+import { normalizeTrackBounds, trackBoundsContain, trackBoundsOverlap, trackViewport } from '../src/utils/trackBounds.ts'
 
 test('normalizes visible bounds outward and deduplicates nearby boxes', () => {
   const box = '2.10,41.30,2.26,41.46'
@@ -68,4 +68,38 @@ test('formats departures in Madrid across midnight and distinguishes unknown fro
   assert.equal(unknown.delay, 'Retard desconegut')
   assert.equal(formatDeparture({ ...common, delay_s: 0 }).delay, 'Puntual')
   assert.equal(formatDeparture({ ...common, delay_s: -60 }).delay, '1 min d’avançament')
+})
+
+test('expands visible bounds by 25% per side and reuses coverage for contained pans and zooms', () => {
+  const viewport = trackViewport(2, 41, 2.4, 41.8)
+  assert.deepEqual(viewport, { bbox: '2.00,41.00,2.40,41.80', expandedBbox: '1.90,40.80,2.50,42.00', clipped: false })
+  assert.ok(trackBoundsContain(viewport.expandedBbox, trackViewport(2.07, 41.1, 2.47, 41.9).bbox))
+  assert.ok(trackBoundsContain(viewport.expandedBbox, trackViewport(2.07, 41.1, 2.27, 41.5).bbox))
+  assert.ok(trackBoundsContain(viewport.expandedBbox, viewport.expandedBbox))
+  const outside = trackViewport(2.2, 41, 2.6, 41.8).bbox
+  assert.equal(trackBoundsContain(viewport.expandedBbox, outside), false)
+  assert.equal(trackBoundsOverlap(viewport.expandedBbox, outside), true)
+  assert.equal(trackBoundsOverlap(viewport.expandedBbox, '2.50,41.00,3.00,41.80'), false)
+})
+
+test('falls back to the original viewport near request limits including outward rounding', () => {
+  for (const coords of [[0, 40, 10, 44], [1, 38, 5, 45], [0.002, 40, 8.002, 44], [0.001, 38, 12.001, 46]]) {
+    const view = trackViewport(...coords)
+    assert.ok(view)
+    assert.equal(view.expandedBbox, view.bbox)
+  }
+  assert.equal(trackViewport(-8, 41, 8, 42), null)
+  assert.equal(trackViewport(0, 41, 1, 50), null)
+})
+
+test('supports equivalent wrapped worlds and flags clipped viewport coverage', () => {
+  const viewport = trackViewport(2, 41, 2.4, 41.8)
+  assert.deepEqual(trackViewport(362, 41, 362.4, 41.8), viewport)
+  assert.deepEqual(trackViewport(-358, 41, -357.6, 41.8), viewport)
+  const clipped = trackViewport(179.5, 40, 180.25, 41)
+  assert.equal(clipped.clipped, true)
+  assert.ok(trackBoundsContain(clipped.expandedBbox, clipped.bbox))
+  assert.equal(clipped.expandedBbox.split(',')[2], '180.00')
+  assert.equal(trackViewport(2, 89.95, 3, 90.01).clipped, true)
+  assert.equal(trackViewport(2, NaN, 3, 42), null)
 })

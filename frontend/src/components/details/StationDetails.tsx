@@ -19,6 +19,7 @@ interface StationDetailsProps {
   connected: boolean
   minute: string | null
   cycle: number
+  epoch: number
   positions: LivePositions | null
   onCenter: () => void
   onReveal: () => void
@@ -31,14 +32,15 @@ const tabs = [
 ] as const
 
 export default function StationDetails({
-  station, coordinates, initialTab, hidden, connected, minute, cycle, positions, onCenter, onReveal, onSelectTrain,
+  station, coordinates, initialTab, hidden, connected, minute, cycle, epoch, positions, onCenter, onReveal, onSelectTrain,
 }: StationDetailsProps) {
   const [tab, setTab] = useState(initialTab)
   const [sortByDistance, setSortByDistance] = useState(false)
   const { station_id, name, operator, municipality, province, code } = station
-  const { value, error, stale } = useStationActivity(station_id, tab, cycle, connected ? minute : null)
-  const location = useStationTrainLocation(JSON.stringify([station_id, tab, cycle]), connected, positions, onSelectTrain)
+  const { value, error, stale, retryAt } = useStationActivity(station_id, tab, cycle, epoch, connected ? minute : null)
+  const location = useStationTrainLocation(JSON.stringify([station_id, tab, cycle, epoch]), connected, positions, onSelectTrain)
   const canLocate = connected && !location.pending
+  const retryTime = retryAt ? new Date(retryAt).toISOString() : null
   const fields = [
     ['Operador', formatOperator(operator)],
     ['Municipi', municipality ?? unavailable],
@@ -89,11 +91,19 @@ export default function StationDetails({
         </label>
       )}
       <div className="space-y-1 text-xs text-app-muted">
-        {value && <p>Minut de la consulta · {formatTrainTime(value.at)}</p>}
-        {!connected && <p className="text-app-warning">El directe no està disponible.</p>}
-        {connected && Boolean(error) && <p role="status" className="text-app-warning">{networkRequestError(error)}</p>}
-        {stale && <p className="text-app-warning">{connected && !error ? 'Dades d’un minut anterior. Actualitzant…' : 'Dades desactualitzades.'}</p>}
-        {connected && !value && !error && <p>Carregant dades del minut simulat…</p>}
+        <p className="min-h-4">{value && <>Minut de la consulta · {value.at
+          ? <time dateTime={value.at}>{formatTrainTime(value.at)}</time> : unavailable}</>}</p>
+        <p className={`min-h-4 ${error || !connected ? 'text-app-warning' : ''}`}>
+          {connected && !error && (!value ? 'Carregant dades del minut simulat…'
+            : stale ? 'Actualitzant · últim minut consultat' : 'Actualitzat')}
+          <span role="status">
+            {!connected ? 'El directe no està disponible.' : error ? (
+              <>Error de consulta · {value && 'Dades desactualitzades · '}{networkRequestError(error)}
+                {retryTime && <> · Reintent a partir de les <time dateTime={retryTime}>{formatTrainTime(retryTime)}</time></>}
+              </>
+            ) : null}
+          </span>
+        </p>
       </div>
       {location.pending && <p role="status" className="text-xs text-app-muted">Localitzant el tren…</p>}
       {location.message && <p role="status" className="text-xs text-app-warning">{location.message}</p>}

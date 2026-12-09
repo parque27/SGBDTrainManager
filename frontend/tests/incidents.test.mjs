@@ -3,8 +3,60 @@ import { test } from 'node:test'
 import {
   detectedLineColor, findDetectedTrain, findIncidentStation, findIncidentTrain, formatDetectedDelay,
   incidentLine, incidentTrainLocation, incidentTypeLabel, summarizeIncidents,
+  acceptIncidentSnapshot, presentIncidentSnapshot, orderIncidentSnapshot, stableIncidentOrder,
+  formatIncidentDetails,
 } from '../src/utils/incidents.ts'
 import { filterTrainPositions } from '../src/utils/trainFilters.ts'
+
+test('translates known incident descriptions and formats the notification interval in Madrid', () => {
+  assert.equal(formatIncidentDetails('whole trip cancelled; reported from 2026-11-02T04:25Z to 2026-11-02T13:37Z'),
+    'Viatge complet cancel·lat. Notificat des de 2/11/26 5:25 fins a 2/11/26 14:37.')
+  assert.equal(formatIncidentDetails('stops skipped; reported from 2026-11-02T18:46Z to 2026-11-02T20:15Z'),
+    'Parades suprimides. Notificat des de 2/11/26 19:46 fins a 2/11/26 21:15.')
+  assert.equal(formatIncidentDetails('whole trip cancelled'), 'Viatge complet cancel·lat.')
+  assert.equal(formatIncidentDetails('stops skipped'), 'Parades suprimides.')
+})
+
+test('preserves unknown and malformed descriptions while decoding HTML entities', () => {
+  for (const text of [
+    'whole trip cancelled; reported from invalid to 2026-11-02T13:37Z',
+    'stops skipped; reported from 2026-02-30T12:00Z to 2026-11-02T13:37Z',
+    'whole trip cancelled; reported from 2026-11-02T04:25Z to',
+    'whole trip cancelled; extra information',
+  ]) assert.equal(formatIncidentDetails(text), text)
+  assert.equal(formatIncidentDetails('Avís &amp; informació'), 'Avís & informació')
+  assert.equal(formatIncidentDetails(null), '')
+  assert.equal(formatIncidentDetails(undefined), '')
+  assert.equal(formatIncidentDetails(''), '')
+})
+
+test('preserves order of common IDs while updating fields, removing missing and appending new detections', () => {
+  const previous = ['A', 'B', 'C'].map((id) => ({ id, value: 1 }))
+  const next = ['D', 'B', 'A'].map((id) => ({ id, value: 2 }))
+  assert.deepEqual(stableIncidentOrder(previous, next, (item) => item.id),
+    ['A', 'B', 'D'].map((id) => ({ id, value: 2 })))
+})
+
+test('resets incident order on a new Madrid day and preserves it within the day', () => {
+  const previous = { simulated_at: '2026-11-05T22:58:00Z', events: [{ id: 'A' }, { id: 'B' }] }
+  const next = { simulated_at: '2026-11-05T22:59:00Z', events: [{ id: 'B' }, { id: 'A' }] }
+  assert.deepEqual(orderIncidentSnapshot(previous, next).events.map(({ id }) => id), ['A', 'B'])
+  assert.deepEqual(orderIncidentSnapshot(previous, { ...next, simulated_at: '2026-11-05T23:00:00Z' }).events.map(({ id }) => id), ['B', 'A'])
+  assert.deepEqual(orderIncidentSnapshot(undefined, next), next)
+})
+
+test('keeps the presentable zero count while an advanced snapshot waits and rejects older responses', () => {
+  const first = { simulated_at: '2026-11-05T07:01:00Z', count: 0, incidents: [] }
+  const future = { simulated_at: '2026-11-05T07:02:00Z', count: 1, incidents: [{ incident_id: 'a' }] }
+  let snapshots = acceptIncidentSnapshot({}, first)
+  snapshots = acceptIncidentSnapshot(snapshots, future)
+  assert.equal(presentIncidentSnapshot(snapshots, Date.parse(first.simulated_at)).count, 0)
+  assert.equal(presentIncidentSnapshot(snapshots, Date.parse(future.simulated_at)), snapshots.data)
+  assert.equal(acceptIncidentSnapshot(snapshots, first), snapshots)
+  assert.equal(presentIncidentSnapshot(snapshots, null), undefined)
+  assert.equal(presentIncidentSnapshot({}, Date.parse(first.simulated_at)), undefined)
+  assert.equal(presentIncidentSnapshot(snapshots, Date.parse('2026-11-06T00:00:00Z')), undefined)
+})
 
 test('filters known types locally and reports total and matching counts separately', () => {
   const incidents = [{ type: 'cancellation' }, { type: 'alert' }, { type: 'unexpected_stop' }, { type: 'other' }]

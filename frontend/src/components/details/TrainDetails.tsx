@@ -1,8 +1,33 @@
 import { serviceLabels, provinceLabels } from '../../types/filters'
 import type { Province, Service } from '../../types/filters'
 import type { LiveTrainDetail } from '../../types/live'
+import type { ObservedTrain } from '../../utils/trainIdentity'
 import { formatDelay, formatMovement, formatOperator, formatSpeed, formatTrainTime, unavailable } from '../../utils/trainPresentation'
 import TrainLineBadge from './TrainLineBadge'
+
+export function LastTrainObservation({ train }: { train: ObservedTrain }) {
+  const { line, color, operator, headsign, train_number, time } = train
+  return (
+    <section aria-label="Última informació coneguda" className="space-y-2 text-sm">
+      <p className="text-xs text-app-muted">Última informació coneguda</p>
+      <div className="flex flex-wrap items-center gap-2 font-semibold">
+        {line && <TrainLineBadge line={line} color={color} />}
+        {operator && <span>{formatOperator(operator)}</span>}
+        {train_number?.trim() && <span>Tren {train_number}</span>}
+        {!line && !operator && !headsign && !train_number?.trim() && <span className="break-all">{train.train_id}</span>}
+      </div>
+      {headsign && <p>Destinació · <strong>{headsign}</strong></p>}
+      <p className="text-app-muted">Última observació · <time dateTime={time}>{formatTrainTime(time)}</time></p>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-app-muted">Identificadors</summary>
+        <dl className="mt-2 space-y-2">
+          <div><dt className="text-app-muted">ID del tren</dt><dd className="break-all">{train.train_id}</dd></div>
+          <div><dt className="text-app-muted">ID del viatge</dt><dd className="break-all">{train.trip_id}</dd></div>
+        </dl>
+      </details>
+    </section>
+  )
+}
 
 export default function TrainDetails({ train, updating, offline }: { train: LiveTrainDetail; updating: boolean; offline: boolean }) {
   const service = serviceLabels[train.service as Service] ?? unavailable

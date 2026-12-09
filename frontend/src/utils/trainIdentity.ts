@@ -2,6 +2,24 @@ import type { LivePositions, LiveTrain, LiveTrainDetail } from '../types/live'
 
 export type TrainIdentity = Pick<LiveTrain, 'train_id' | 'trip_id'>
 
+export type ObservedTrain = TrainIdentity & Pick<LiveTrain, 'operator' | 'line' | 'color' | 'train_number' | 'headsign'> & {
+  cycle: number
+  epoch: number
+  time: string
+}
+
+export function observeTrain(train: LiveTrain, time: string, cycle: number, epoch: number): ObservedTrain {
+  const { train_id, trip_id, operator, line, color, train_number, headsign } = train
+  return { train_id, trip_id, operator, line, color, train_number, headsign, time, cycle, epoch }
+}
+
+export function retainedTrainObservation(
+  observation: ObservedTrain | null, selection: TrainIdentity | null, cycle: number, epoch: number,
+) {
+  return observation && selection && observation.cycle === cycle && observation.epoch === epoch
+    && matchesKnownTrip(selection, observation) ? observation : null
+}
+
 export function matchesTrain(identity: TrainIdentity, candidate: TrainIdentity) {
   return identity.train_id === candidate.train_id
     && (identity.trip_id == null || identity.trip_id === candidate.trip_id)
@@ -33,6 +51,11 @@ export function selectedFeature(selection: (TrainIdentity & { cycle: number }) |
   return selection?.cycle === cycle
     ? snapshot?.features.find(({ properties }) => matchesTrain(selection, properties))
     : undefined
+}
+
+export function hasAnotherTrip(selection: TrainIdentity | null, snapshot: LivePositions) {
+  return Boolean(selection?.trip_id && snapshot.features.some(({ properties }) =>
+    properties.train_id === selection.train_id && properties.trip_id && properties.trip_id !== selection.trip_id))
 }
 
 export function trainSnapshotKey(train: LiveTrain, snapshot: LivePositions, cycle: number, epoch: number) {
