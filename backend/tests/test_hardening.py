@@ -2,6 +2,9 @@
 
 import uuid
 
+import pytest
+import redis.exceptions as redis_exc
+
 from app import cache, ratelimit
 
 
@@ -66,9 +69,6 @@ def test_rate_limit_rejected_command_does_not_open_the_breaker(client, monkeypat
     assert client.portal.call(ratelimit.allow, "test-rejected", 1)
     assert not cache.breaker_open()
 
-
-import pytest
-import redis.exceptions as redis_exc
 
 LIVE_REQUEST_ERRORS = [redis_exc.ResponseError, redis_exc.DataError, redis_exc.InvalidResponse,
                        redis_exc.MaxConnectionsError, redis_exc.NoPermissionError, redis_exc.ModuleError]

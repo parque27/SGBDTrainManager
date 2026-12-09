@@ -13,7 +13,7 @@ from app.routers.live import as_set
 from app.schemas.common import NOT_FOUND, UNAVAILABLE
 from app.schemas.history import HistoryPositions, HistoryTrainProperties, TrainPath
 from app.services import history
-from app.timeutil import DATA_END, check_window, to_minute
+from app.timeutil import DATA_END, check_window
 
 router = APIRouter(prefix="/history", tags=["history"], responses=UNAVAILABLE)
 
